@@ -1,0 +1,1178 @@
+'use strict';
+
+const QUICK_CASH_STEPS = [5000, 10000, 20000, 50000, 100000];
+const MAX_QTY = 100000;
+
+const uiState = {
+  cart: [],
+  payment: 'CASH',
+  filter: 'all',
+  modal: null,
+  toastTimer: null
+};
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function escapeHtml(value) {
+  var map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function (c) {
+    return map[c];
+  });
+}
+
+function safeId(id) {
+  return String(id).replace(/[^A-Za-z0-9_-]/g, '');
+}
+
+function toAmount(value) {
+  var number = Math.round(Number(value));
+  return isFinite(number) && number > 0 ? number : 0;
+}
+
+function todayDate() {
+  return toLocalISO().slice(0, 10);
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '-';
+  return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) + ' ' + iso.slice(11, 16);
+}
+
+function formatDateOnly(iso) {
+  if (!iso) return '-';
+  return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
+}
+
+function signedRupiah(value) {
+  return (value > 0 ? '+' : '') + formatRupiah(value);
+}
+
+function showToast(message, isError) {
+  var node = byId('toast');
+  node.textContent = message;
+  node.classList.toggle('is-error', !!isError);
+  node.classList.add('is-visible');
+  clearTimeout(uiState.toastTimer);
+  uiState.toastTimer = setTimeout(function () {
+    node.classList.remove('is-visible');
+  }, isError ? 4200 : 2600);
+}
+
+function commit() {
+  if (!saveData(getData())) {
+    showToast('Penyimpanan perangkat penuh atau diblokir. Segera unduh backup.', true);
+    return false;
+  }
+  return true;
+}
+
+function openModal(options) {
+  return new Promise(function (resolve) {
+    if (uiState.modal) closeModal(false);
+    var confirmBtn = byId('modalConfirm');
+    var cancelBtn = byId('modalCancel');
+    byId('modalTitle').textContent = options.title || '';
+    byId('modalMessage').textContent = options.message || '';
+    confirmBtn.textContent = options.confirmLabel || 'OK';
+    confirmBtn.className = 'btn ' + (options.danger ? 'btn-danger' : 'btn-primary');
+    cancelBtn.textContent = options.cancelLabel || 'Batal';
+    cancelBtn.hidden = options.showCancel === false;
+
+    var wrapper = null;
+    var input = null;
+    if (options.input) {
+      wrapper = document.createElement('div');
+      wrapper.className = 'field';
+      wrapper.style.marginTop = '12px';
+      input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'input';
+      input.inputMode = 'numeric';
+      input.min = String(options.input.min);
+      input.max = String(options.input.max);
+      input.value = options.input.value === undefined ? '' : String(options.input.value);
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          closeModal(true);
+        }
+      });
+      wrapper.appendChild(input);
+      byId('modalMessage').insertAdjacentElement('afterend', wrapper);
+    }
+
+    uiState.modal = { resolve: resolve, input: input, wrapper: wrapper, options: options };
+    byId('modalRoot').hidden = false;
+    (input || confirmBtn).focus();
+    if (input) input.select();
+  });
+}
+
+function closeModal(accepted) {
+  var modal = uiState.modal;
+  if (!modal) return;
+  var result = !!accepted;
+
+  if (modal.input) {
+    result = null;
+    if (accepted) {
+      var number = Number(modal.input.value);
+      var limits = modal.options.input;
+      if (modal.input.value === '' || !isFinite(number) || Math.floor(number) !== number || number < limits.min || number > limits.max) {
+        showToast('Isi angka antara ' + limits.min + ' dan ' + limits.max + '.', true);
+        modal.input.focus();
+        return;
+      }
+      result = number;
+    }
+  }
+
+  if (modal.wrapper && modal.wrapper.parentNode) modal.wrapper.parentNode.removeChild(modal.wrapper);
+  byId('modalRoot').hidden = true;
+  uiState.modal = null;
+  modal.resolve(result);
+}
+
+function confirmAction(title, message, confirmLabel, danger) {
+  return openModal({ title: title, message: message, confirmLabel: confirmLabel || 'Ya, lanjut', danger: !!danger });
+}
+
+function getActiveShift() {
+  return getData().shifts.find(function (shift) {
+    return shift.status === 'OPEN';
+  }) || null;
+}
+
+function findShift(id) {
+  return getData().shifts.find(function (shift) {
+    return shift.id === id;
+  }) || null;
+}
+
+function consignRemaining(item) {
+  return Math.max(0, item.initialQty - item.soldQty - item.returnedQty);
+}
+
+function isConsignSellable(item) {
+  return item.status !== 'RETURNED' && consignRemaining(item) > 0;
+}
+
+function isLowStock(product) {
+  return product.stock <= product.minStock;
+}
+
+function shiftTotals(shiftId) {
+  var totals = { cash: 0, qr: 0, hutang: 0, coop: 0, consignment: 0, total: 0, count: 0 };
+  getData().transactions.forEach(function (trx) {
+    if (trx.shiftId !== shiftId) return;
+    totals.count += 1;
+    totals.total += trx.totalAmount;
+    if (trx.paymentMethod === 'CASH') totals.cash += trx.totalAmount;
+    else if (trx.paymentMethod === 'QR') totals.qr += trx.totalAmount;
+    else if (trx.paymentMethod === 'HUTANG') totals.hutang += trx.totalAmount;
+    trx.items.forEach(function (line) {
+      var value = line.price * line.qty;
+      if (line.type === 'COOP') totals.coop += value;
+      else totals.consignment += value;
+    });
+  });
+  return totals;
+}
+
+function expectedCash(shift, totals) {
+  return shift.openingCash + totals.cash;
+}
+
+function lookupItem(type, refId) {
+  var data = getData();
+  if (type === 'COOP') {
+    var product = data.cooperativeProducts.find(function (p) { return p.id === refId; });
+    if (!product) return null;
+    return { name: product.name, price: product.price, available: product.stock, sub: 'Koperasi' };
+  }
+  var item = data.consignmentItems.find(function (c) { return c.id === refId; });
+  if (!item) return null;
+  return {
+    name: item.itemName,
+    price: item.price,
+    available: isConsignSellable(item) ? consignRemaining(item) : 0,
+    sub: 'Titipan ' + item.depositorName
+  };
+}
+
+function syncCart() {
+  var lines = [];
+  var kept = [];
+  uiState.cart.forEach(function (entry) {
+    var ref = lookupItem(entry.type, entry.refId);
+    if (!ref || ref.available < 1) return;
+    var qty = Math.min(entry.qty, ref.available);
+    kept.push({ type: entry.type, refId: entry.refId, qty: qty });
+    lines.push({ type: entry.type, refId: entry.refId, qty: qty, name: ref.name, price: ref.price, available: ref.available, sub: ref.sub });
+  });
+  uiState.cart = kept;
+  return lines;
+}
+
+function cartTotal(lines) {
+  return lines.reduce(function (sum, line) {
+    return sum + line.price * line.qty;
+  }, 0);
+}
+
+function cartQtyOf(type, refId) {
+  var found = uiState.cart.find(function (entry) {
+    return entry.type === type && entry.refId === refId;
+  });
+  return found ? found.qty : 0;
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.page').forEach(function (page) {
+    page.classList.toggle('is-active', page.id === 'page-' + name);
+  });
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.classList.toggle('is-active', tab.getAttribute('data-tab') === name);
+  });
+  window.scrollTo(0, 0);
+  renderAll();
+}
+
+function updateClock() {
+  byId('clockText').textContent = new Date().toLocaleString('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+function renderShiftState() {
+  var shift = getActiveShift();
+  var badge = byId('shiftBadge');
+  if (shift) {
+    badge.textContent = 'Shift ' + shift.shiftNumber + ' • ' + shift.cashierName;
+    badge.className = 'shift-badge shift-open';
+  } else {
+    badge.textContent = 'Shift belum dibuka';
+    badge.className = 'shift-badge shift-closed';
+  }
+  byId('noShiftNotice').hidden = !!shift;
+}
+
+function renderLowStock() {
+  var low = getData().cooperativeProducts.filter(isLowStock);
+  var banner = byId('lowStockBanner');
+  banner.hidden = low.length === 0;
+  byId('lowStockList').textContent = low.map(function (p) {
+    return p.name + ' (' + p.stock + ')';
+  }).join(', ');
+  byId('lowStockCount').textContent = low.length + ' menipis';
+}
+
+function setCatalogFilter(filter) {
+  uiState.filter = filter;
+  document.querySelectorAll('.chip[data-filter]').forEach(function (chip) {
+    chip.classList.toggle('is-active', chip.getAttribute('data-filter') === filter);
+  });
+  renderCatalog();
+}
+
+function renderCatalog() {
+  var data = getData();
+  var query = byId('catalogSearch').value.trim().toLowerCase();
+  var cards = [];
+
+  if (uiState.filter !== 'consign') {
+    data.cooperativeProducts.forEach(function (product) {
+      if (query && product.name.toLowerCase().indexOf(query) === -1) return;
+      var inCart = cartQtyOf('COOP', product.id);
+      var disabled = product.stock < 1 || inCart >= product.stock;
+      var low = isLowStock(product);
+      cards.push(
+        '<button type="button" class="catalog-item' + (low ? ' is-low' : '') + '"' + (disabled ? ' disabled' : '') +
+        ' onclick="addToCart(\'COOP\', \'' + safeId(product.id) + '\')">' +
+        '<span class="badge badge-coop">Koperasi</span>' +
+        '<span class="catalog-name">' + escapeHtml(product.name) + '</span>' +
+        '<span class="catalog-meta">' + (product.stock < 1 ? 'Stok habis' : 'Stok ' + product.stock) + '</span>' +
+        (low && product.stock > 0 ? '<span class="badge badge-warning">Menipis</span>' : '') +
+        '<span class="catalog-price">' + formatRupiah(product.price) + '</span>' +
+        '</button>'
+      );
+    });
+  }
+
+  if (uiState.filter !== 'coop') {
+    data.consignmentItems.forEach(function (item) {
+      if (!isConsignSellable(item)) return;
+      var haystack = (item.itemName + ' ' + item.depositorName).toLowerCase();
+      if (query && haystack.indexOf(query) === -1) return;
+      var remaining = consignRemaining(item);
+      var disabled = cartQtyOf('CONSIGNMENT', item.id) >= remaining;
+      cards.push(
+        '<button type="button" class="catalog-item"' + (disabled ? ' disabled' : '') +
+        ' onclick="addToCart(\'CONSIGNMENT\', \'' + safeId(item.id) + '\')">' +
+        '<span class="badge badge-consign">Titipan</span>' +
+        '<span class="catalog-name">' + escapeHtml(item.itemName) + '</span>' +
+        '<span class="catalog-meta">oleh ' + escapeHtml(item.depositorName) + ' • ' + escapeHtml(item.session) + ' • sisa ' + remaining + '</span>' +
+        '<span class="catalog-price">' + formatRupiah(item.price) + '</span>' +
+        '</button>'
+      );
+    });
+  }
+
+  byId('catalogGrid').innerHTML = cards.length
+    ? cards.join('')
+    : '<div class="empty" style="grid-column: 1 / -1">Tidak ada item yang cocok.</div>';
+}
+
+function addToCart(type, refId) {
+  var ref = lookupItem(type, refId);
+  if (!ref || ref.available < 1) {
+    showToast('Item tidak tersedia.', true);
+    return;
+  }
+  var entry = uiState.cart.find(function (e) {
+    return e.type === type && e.refId === refId;
+  });
+  if (entry) {
+    if (entry.qty >= ref.available) {
+      showToast('Stok tidak mencukupi.', true);
+      return;
+    }
+    entry.qty += 1;
+  } else {
+    uiState.cart.push({ type: type, refId: refId, qty: 1 });
+  }
+  renderCatalog();
+  renderCart();
+}
+
+function changeQty(index, delta) {
+  var entry = uiState.cart[index];
+  if (!entry) return;
+  var ref = lookupItem(entry.type, entry.refId);
+  var next = entry.qty + delta;
+  if (next < 1) {
+    uiState.cart.splice(index, 1);
+  } else if (ref && next > ref.available) {
+    showToast('Stok tidak mencukupi.', true);
+    return;
+  } else {
+    entry.qty = next;
+  }
+  renderCatalog();
+  renderCart();
+}
+
+function removeFromCart(index) {
+  uiState.cart.splice(index, 1);
+  renderCatalog();
+  renderCart();
+}
+
+function clearCart() {
+  uiState.cart = [];
+  renderCatalog();
+  renderCart();
+}
+
+function renderCart() {
+  var lines = syncCart();
+  var total = cartTotal(lines);
+  var count = lines.reduce(function (sum, line) { return sum + line.qty; }, 0);
+
+  byId('cartCount').textContent = String(count);
+  byId('cartTotal').textContent = formatRupiah(total);
+
+  byId('cartList').innerHTML = lines.length
+    ? lines.map(function (line, index) {
+        return '<div class="cart-row">' +
+          '<div><div class="cart-row-name">' + escapeHtml(line.name) + '</div>' +
+          '<div class="cart-row-sub">' + formatRupiah(line.price) + ' • ' + escapeHtml(line.sub) + '</div></div>' +
+          '<div class="cart-row-total">' + formatRupiah(line.price * line.qty) + '</div>' +
+          '<div class="qty-controls">' +
+          '<button type="button" class="qty-btn" aria-label="Kurangi" onclick="changeQty(' + index + ', -1)">−</button>' +
+          '<span class="qty-value">' + line.qty + '</span>' +
+          '<button type="button" class="qty-btn" aria-label="Tambah" onclick="changeQty(' + index + ', 1)">+</button>' +
+          '</div>' +
+          '<button type="button" class="btn btn-ghost btn-small" onclick="removeFromCart(' + index + ')">Hapus</button>' +
+          '</div>';
+      }).join('')
+    : '<div class="cart-empty">Keranjang masih kosong.</div>';
+
+  renderQuickCash(total);
+  calcChange();
+  byId('checkoutBtn').disabled = !getActiveShift() || lines.length === 0;
+}
+
+function renderQuickCash(total) {
+  var options = [];
+  if (total > 0) {
+    options.push(total);
+    QUICK_CASH_STEPS.forEach(function (step) {
+      var rounded = Math.ceil(total / step) * step;
+      if (options.indexOf(rounded) === -1) options.push(rounded);
+    });
+  }
+  byId('quickCash').innerHTML = options.slice(0, 4).map(function (amount, index) {
+    return '<button type="button" class="chip" onclick="setQuickCash(' + amount + ')">' +
+      (index === 0 ? 'Uang pas' : formatRupiah(amount)) + '</button>';
+  }).join('');
+}
+
+function setQuickCash(amount) {
+  byId('cashReceived').value = String(amount);
+  calcChange();
+}
+
+function selectPayment(method) {
+  uiState.payment = method;
+  document.querySelectorAll('.pay-btn').forEach(function (btn) {
+    btn.classList.toggle('is-active', btn.getAttribute('data-method') === method);
+  });
+  byId('cashFields').hidden = method !== 'CASH';
+  byId('qrFields').hidden = method !== 'QR';
+  byId('debtFields').hidden = method !== 'HUTANG';
+  calcChange();
+}
+
+function calcChange() {
+  var total = cartTotal(syncCart());
+  var received = toAmount(byId('cashReceived').value);
+  var row = byId('cashChange').parentElement;
+  var label = row.firstElementChild;
+  var short = received > 0 && received < total;
+  row.classList.toggle('is-short', short);
+  label.textContent = short ? 'Kurang' : 'Kembalian';
+  byId('cashChange').textContent = formatRupiah(short ? total - received : Math.max(0, received - total));
+}
+
+function resetPaymentFields() {
+  byId('cashReceived').value = '';
+  byId('qrNote').value = '';
+  byId('debtorName').value = '';
+  byId('debtorNote').value = '';
+}
+
+function checkout() {
+  var shift = getActiveShift();
+  if (!shift) {
+    showToast('Buka shift terlebih dahulu.', true);
+    return;
+  }
+  var lines = syncCart();
+  if (!lines.length) {
+    showToast('Keranjang masih kosong.', true);
+    return;
+  }
+
+  var data = getData();
+  var total = cartTotal(lines);
+  var method = uiState.payment;
+  var trx = {
+    id: generateId('TRX', data.transactions),
+    shiftId: shift.id,
+    timestamp: toLocalISO(),
+    paymentMethod: method,
+    totalAmount: total,
+    items: lines.map(function (line) {
+      return { type: line.type, refId: line.refId, name: line.name, price: line.price, qty: line.qty };
+    })
+  };
+
+  if (method === 'CASH') {
+    var received = toAmount(byId('cashReceived').value);
+    if (received < total) {
+      showToast('Uang diterima kurang dari total tagihan.', true);
+      byId('cashReceived').focus();
+      return;
+    }
+    trx.cashReceived = received;
+    trx.changeAmount = received - total;
+  } else if (method === 'QR') {
+    trx.paymentNote = byId('qrNote').value.trim();
+  } else {
+    var debtor = byId('debtorName').value.trim();
+    if (!debtor) {
+      showToast('Nama pembeli wajib diisi untuk transaksi hutang.', true);
+      byId('debtorName').focus();
+      return;
+    }
+    trx.debtorName = debtor;
+    trx.debtorNote = byId('debtorNote').value.trim();
+    trx.debtStatus = 'BELUM_LUNAS';
+    trx.paidAt = null;
+  }
+
+  lines.forEach(function (line) {
+    if (line.type === 'COOP') {
+      var product = data.cooperativeProducts.find(function (p) { return p.id === line.refId; });
+      product.stock -= line.qty;
+    } else {
+      var item = data.consignmentItems.find(function (c) { return c.id === line.refId; });
+      item.soldQty += line.qty;
+      if (item.status === 'CARRIED_OVER') item.carriedOverQty = consignRemaining(item);
+    }
+  });
+
+  data.transactions.push(trx);
+  commit();
+  uiState.cart = [];
+  resetPaymentFields();
+  renderAll();
+  showToast(method === 'CASH' && trx.changeAmount > 0
+    ? trx.id + ' selesai. Kembalian ' + formatRupiah(trx.changeAmount)
+    : trx.id + ' selesai.');
+}
+
+function saveConsignment(event) {
+  event.preventDefault();
+  var depositor = byId('depositorName').value.trim();
+  var itemName = byId('consignItemName').value.trim();
+  var price = toAmount(byId('consignPrice').value);
+  var qty = toAmount(byId('consignQty').value);
+  if (!depositor || !itemName || qty < 1) {
+    showToast('Lengkapi nama penitip, barang, dan jumlah.', true);
+    return;
+  }
+  var data = getData();
+  data.consignmentItems.push({
+    id: generateId('TTP', data.consignmentItems),
+    depositorName: depositor,
+    itemName: itemName,
+    price: price,
+    session: byId('consignSession').value,
+    initialQty: qty,
+    soldQty: 0,
+    returnedQty: 0,
+    carriedOverQty: 0,
+    status: 'ACTIVE',
+    createdAt: toLocalISO()
+  });
+  commit();
+  byId('consignForm').reset();
+  renderAll();
+  showToast('Titipan ' + itemName + ' dari ' + depositor + ' disimpan.');
+}
+
+function consignStatusBadge(item) {
+  if (item.status === 'RETURNED') return '<span class="badge badge-muted">Diambil sisanya</span>';
+  if (consignRemaining(item) === 0) return '<span class="badge badge-success">Habis terjual</span>';
+  if (item.status === 'CARRIED_OVER') return '<span class="badge badge-warning">Ditinggal / lanjut</span>';
+  return '<span class="badge badge-consign">Aktif</span>';
+}
+
+function renderConsignments() {
+  var data = getData();
+  var filter = byId('consignFilter').value;
+  var rows = data.consignmentItems.slice().reverse().filter(function (item) {
+    var active = isConsignSellable(item);
+    if (filter === 'ACTIVE') return active;
+    if (filter === 'DONE') return !active;
+    return true;
+  });
+
+  byId('consignTableBody').innerHTML = rows.length
+    ? rows.map(function (item) {
+        var remaining = consignRemaining(item);
+        var actions = isConsignSellable(item)
+          ? '<div class="row-actions">' +
+            '<button type="button" class="btn btn-small btn-ghost" onclick="takeRemaining(\'' + safeId(item.id) + '\')">Ambil Sisa</button>' +
+            '<button type="button" class="btn btn-small btn-ghost" onclick="carryOver(\'' + safeId(item.id) + '\')">Tinggal</button>' +
+            '</div>'
+          : '-';
+        return '<tr>' +
+          '<td>' + escapeHtml(item.depositorName) + '</td>' +
+          '<td>' + escapeHtml(item.itemName) + '</td>' +
+          '<td>' + escapeHtml(item.session) + '</td>' +
+          '<td class="num">' + formatRupiah(item.price) + '</td>' +
+          '<td class="num">' + item.initialQty + '</td>' +
+          '<td class="num">' + item.soldQty + '</td>' +
+          '<td class="num">' + remaining + '</td>' +
+          '<td>' + consignStatusBadge(item) + '</td>' +
+          '<td>' + actions + '</td>' +
+          '</tr>';
+      }).join('')
+    : '<tr><td colspan="9" class="empty">Belum ada data titipan.</td></tr>';
+
+  var grouped = {};
+  data.consignmentItems.forEach(function (item) {
+    var key = item.depositorName;
+    if (!grouped[key]) grouped[key] = { initial: 0, sold: 0, value: 0, returned: 0, carried: 0 };
+    var group = grouped[key];
+    group.initial += item.initialQty;
+    group.sold += item.soldQty;
+    group.value += item.soldQty * item.price;
+    group.returned += item.returnedQty;
+    if (item.status === 'CARRIED_OVER') group.carried += consignRemaining(item);
+  });
+
+  var names = Object.keys(grouped).sort();
+  byId('consignSummaryBody').innerHTML = names.length
+    ? names.map(function (name) {
+        var g = grouped[name];
+        return '<tr><td>' + escapeHtml(name) + '</td>' +
+          '<td class="num">' + g.initial + '</td>' +
+          '<td class="num">' + g.sold + '</td>' +
+          '<td class="num">' + formatRupiah(g.value) + '</td>' +
+          '<td class="num">' + g.returned + '</td>' +
+          '<td class="num">' + g.carried + '</td></tr>';
+      }).join('')
+    : '<tr><td colspan="6" class="empty">Belum ada rekap.</td></tr>';
+}
+
+function findConsignment(id) {
+  return getData().consignmentItems.find(function (item) {
+    return item.id === id;
+  }) || null;
+}
+
+function takeRemaining(id) {
+  var item = findConsignment(id);
+  if (!item) return;
+  var remaining = consignRemaining(item);
+  if (remaining < 1) return;
+  openModal({
+    title: 'Ambil sisa titipan',
+    message: item.depositorName + ' - ' + item.itemName + '\nSisa tersedia: ' + remaining +
+      '. Berapa unit yang diambil kembali? Sisanya tetap dijual di sesi berikutnya.',
+    confirmLabel: 'Simpan',
+    input: { min: 0, max: remaining, value: remaining }
+  }).then(function (taken) {
+    if (taken === null) return;
+    var current = findConsignment(id);
+    if (!current) return;
+    var left = consignRemaining(current);
+    var qty = Math.min(taken, left);
+    current.returnedQty += qty;
+    var rest = left - qty;
+    if (rest === 0) {
+      current.status = 'RETURNED';
+      current.carriedOverQty = 0;
+    } else {
+      current.status = 'CARRIED_OVER';
+      current.carriedOverQty = rest;
+    }
+    commit();
+    renderAll();
+    showToast(rest === 0 ? 'Sisa titipan diambil penitip.' : qty + ' unit diambil, ' + rest + ' unit ditinggal.');
+  });
+}
+
+function carryOver(id) {
+  var item = findConsignment(id);
+  if (!item) return;
+  var remaining = consignRemaining(item);
+  if (remaining < 1) return;
+  confirmAction('Tinggalkan sisa titipan', item.depositorName + ' - ' + item.itemName + '\n' + remaining + ' unit tetap dijual di sesi berikutnya.', 'Tinggalkan').then(function (ok) {
+    if (!ok) return;
+    var current = findConsignment(id);
+    if (!current) return;
+    current.status = 'CARRIED_OVER';
+    current.carriedOverQty = consignRemaining(current);
+    commit();
+    renderAll();
+    showToast('Sisa titipan ditinggal untuk sesi berikutnya.');
+  });
+}
+
+function renderProducts() {
+  var products = getData().cooperativeProducts;
+  byId('productBody').innerHTML = products.length
+    ? products.map(function (product) {
+        var low = isLowStock(product);
+        var id = safeId(product.id);
+        return '<tr' + (low ? ' class="is-low"' : '') + '>' +
+          '<td>' + escapeHtml(product.name) + (low ? ' <span class="badge badge-warning">Menipis</span>' : '') + '</td>' +
+          '<td class="num">' + formatRupiah(product.price) + '</td>' +
+          '<td class="num">' + product.stock + '</td>' +
+          '<td class="num">' + product.minStock + '</td>' +
+          '<td><div class="row-actions">' +
+          '<button type="button" class="btn btn-small btn-primary" onclick="restockProduct(\'' + id + '\')">+ Restock</button>' +
+          '<button type="button" class="btn btn-small btn-ghost" onclick="editProduct(\'' + id + '\')">Ubah</button>' +
+          '<button type="button" class="btn btn-small btn-ghost" onclick="deleteProduct(\'' + id + '\')">Hapus</button>' +
+          '</div></td></tr>';
+      }).join('')
+    : '<tr><td colspan="5" class="empty">Belum ada produk koperasi.</td></tr>';
+}
+
+function resetProductForm() {
+  byId('productForm').reset();
+  byId('productId').value = '';
+  byId('productFormTitle').textContent = 'Tambah Produk Koperasi';
+  byId('productSubmitBtn').textContent = 'Simpan Produk';
+  byId('productCancelBtn').hidden = true;
+}
+
+function cancelEditProduct() {
+  resetProductForm();
+}
+
+function saveProduct(event) {
+  event.preventDefault();
+  var name = byId('productName').value.trim();
+  if (!name) {
+    showToast('Nama produk wajib diisi.', true);
+    return;
+  }
+  var data = getData();
+  var editingId = byId('productId').value;
+  var fields = {
+    name: name,
+    price: toAmount(byId('productPrice').value),
+    stock: toAmount(byId('productStock').value),
+    minStock: toAmount(byId('productMinStock').value)
+  };
+
+  if (editingId) {
+    var existing = data.cooperativeProducts.find(function (p) { return p.id === editingId; });
+    if (existing) Object.assign(existing, fields);
+  } else {
+    data.cooperativeProducts.push(Object.assign({ id: generateId('PRD', data.cooperativeProducts) }, fields));
+  }
+
+  commit();
+  resetProductForm();
+  renderAll();
+  showToast(editingId ? 'Produk diperbarui.' : 'Produk ditambahkan.');
+}
+
+function editProduct(id) {
+  var product = getData().cooperativeProducts.find(function (p) { return p.id === id; });
+  if (!product) return;
+  byId('productId').value = product.id;
+  byId('productName').value = product.name;
+  byId('productPrice').value = product.price;
+  byId('productStock').value = product.stock;
+  byId('productMinStock').value = product.minStock;
+  byId('productFormTitle').textContent = 'Ubah Produk Koperasi';
+  byId('productSubmitBtn').textContent = 'Simpan Perubahan';
+  byId('productCancelBtn').hidden = false;
+  byId('productForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function restockProduct(id) {
+  var product = getData().cooperativeProducts.find(function (p) { return p.id === id; });
+  if (!product) return;
+  openModal({
+    title: 'Tambah stok masuk',
+    message: product.name + '\nStok saat ini: ' + product.stock,
+    confirmLabel: 'Tambah',
+    input: { min: 1, max: MAX_QTY, value: '' }
+  }).then(function (qty) {
+    if (qty === null) return;
+    var current = getData().cooperativeProducts.find(function (p) { return p.id === id; });
+    if (!current) return;
+    current.stock += qty;
+    commit();
+    renderAll();
+    showToast('Stok ' + current.name + ' menjadi ' + current.stock + '.');
+  });
+}
+
+function deleteProduct(id) {
+  var product = getData().cooperativeProducts.find(function (p) { return p.id === id; });
+  if (!product) return;
+  confirmAction('Hapus produk', 'Hapus ' + product.name + ' dari daftar? Riwayat transaksi tidak ikut terhapus.', 'Hapus', true).then(function (ok) {
+    if (!ok) return;
+    var data = getData();
+    data.cooperativeProducts = data.cooperativeProducts.filter(function (p) { return p.id !== id; });
+    commit();
+    if (byId('productId').value === id) resetProductForm();
+    renderAll();
+    showToast('Produk dihapus.');
+  });
+}
+
+function summaryLine(label, value, isTotal) {
+  return '<div class="summary-line' + (isTotal ? ' is-total' : '') + '"><span>' + escapeHtml(label) + '</span><span>' + escapeHtml(value) + '</span></div>';
+}
+
+function infoCard(label, value) {
+  return '<div class="info-card"><span>' + escapeHtml(label) + '</span><strong>' + escapeHtml(value) + '</strong></div>';
+}
+
+function openShift(event) {
+  event.preventDefault();
+  if (getActiveShift()) {
+    showToast('Masih ada shift yang aktif.', true);
+    return;
+  }
+  var cashier = byId('openCashier').value.trim();
+  if (!cashier) {
+    showToast('Nama kasir wajib diisi.', true);
+    return;
+  }
+  var number = parseInt(byId('openShiftNumber').value, 10);
+  var data = getData();
+  var baseId = generateShiftId(number);
+  var id = baseId;
+  var suffix = 2;
+  while (data.shifts.some(function (s) { return s.id === id; })) {
+    id = baseId + '-' + suffix;
+    suffix += 1;
+  }
+  data.shifts.push({
+    id: id,
+    shiftNumber: number,
+    cashierName: cashier,
+    openedAt: toLocalISO(),
+    openingCash: toAmount(byId('openingCash').value),
+    closedAt: null,
+    physicalCash: null,
+    status: 'OPEN'
+  });
+  commit();
+  byId('openingCash').value = '';
+  renderAll();
+  showToast('Shift ' + number + ' dibuka oleh ' + cashier + '.');
+}
+
+function renderShiftPanel() {
+  var shift = getActiveShift();
+  byId('openShiftPanel').hidden = !!shift;
+  byId('activeShiftPanel').hidden = !shift;
+  if (!shift) return;
+
+  var totals = shiftTotals(shift.id);
+  byId('activeShiftInfo').innerHTML =
+    infoCard('Kasir', shift.cashierName) +
+    infoCard('Shift', 'Shift ' + shift.shiftNumber) +
+    infoCard('Dibuka', formatDateTime(shift.openedAt)) +
+    infoCard('Modal awal', formatRupiah(shift.openingCash));
+
+  byId('closeSummary').innerHTML =
+    summaryLine('Transaksi', String(totals.count)) +
+    summaryLine('Cash', formatRupiah(totals.cash)) +
+    summaryLine('Transfer / QR', formatRupiah(totals.qr)) +
+    summaryLine('Hutang', formatRupiah(totals.hutang)) +
+    summaryLine('Total omzet', formatRupiah(totals.total), true) +
+    summaryLine('Uang tunai seharusnya (modal + cash)', formatRupiah(expectedCash(shift, totals)), true);
+
+  updateCloseDiff();
+}
+
+function updateCloseDiff() {
+  var shift = getActiveShift();
+  var node = byId('cashDiff');
+  var raw = byId('physicalCash').value;
+  node.classList.remove('is-positive', 'is-negative');
+  if (!shift || raw === '') {
+    node.textContent = formatRupiah(0);
+    return;
+  }
+  var diff = toAmount(raw) - expectedCash(shift, shiftTotals(shift.id));
+  node.textContent = signedRupiah(diff);
+  if (diff > 0) node.classList.add('is-positive');
+  if (diff < 0) node.classList.add('is-negative');
+}
+
+function closeShift() {
+  var shift = getActiveShift();
+  if (!shift) return;
+  var raw = byId('physicalCash').value;
+  if (raw === '') {
+    showToast('Isi uang tunai fisik di laci terlebih dahulu.', true);
+    byId('physicalCash').focus();
+    return;
+  }
+  var physical = toAmount(raw);
+  var totals = shiftTotals(shift.id);
+  var expected = expectedCash(shift, totals);
+  var diff = physical - expected;
+
+  confirmAction(
+    'Tutup Shift ' + shift.shiftNumber,
+    'Uang seharusnya: ' + formatRupiah(expected) + '\nUang fisik: ' + formatRupiah(physical) + '\nSelisih: ' + signedRupiah(diff) +
+      '\n\nShift tidak bisa dibuka lagi setelah ditutup.',
+    'Tutup Shift',
+    true
+  ).then(function (ok) {
+    if (!ok) return;
+    var current = getActiveShift();
+    if (!current) return;
+    current.status = 'CLOSED';
+    current.closedAt = toLocalISO();
+    current.physicalCash = physical;
+    current.expectedCash = expected;
+    current.cashDiff = diff;
+    current.totals = shiftTotals(current.id);
+    commit();
+    byId('physicalCash').value = '';
+    renderAll();
+    openModal({
+      title: 'Shift ditutup',
+      message: 'Total omzet: ' + formatRupiah(current.totals.total) + '\nSelisih kas: ' + signedRupiah(diff),
+      confirmLabel: 'Selesai',
+      showCancel: false
+    });
+  });
+}
+
+function shiftsForReportDate() {
+  var date = byId('reportDate').value;
+  return getData().shifts.filter(function (shift) {
+    return shift.openedAt.slice(0, 10) === date;
+  }).sort(function (a, b) {
+    return a.openedAt < b.openedAt ? -1 : 1;
+  });
+}
+
+function renderReports() {
+  var shifts = shiftsForReportDate();
+  var sum = { cash: 0, qr: 0, hutang: 0, coop: 0, consignment: 0, total: 0, count: 0 };
+  var diffTotal = 0;
+  var hasClosed = false;
+
+  var rows = shifts.map(function (shift) {
+    var t = shiftTotals(shift.id);
+    Object.keys(sum).forEach(function (key) { sum[key] += t[key]; });
+    if (shift.status === 'CLOSED') {
+      diffTotal += shift.cashDiff || 0;
+      hasClosed = true;
+    }
+    return '<tr>' +
+      '<td>Shift ' + shift.shiftNumber + (shift.status === 'OPEN' ? ' <span class="badge badge-success">Aktif</span>' : '') + '</td>' +
+      '<td>' + escapeHtml(shift.cashierName) + '</td>' +
+      '<td class="num">' + formatRupiah(t.cash) + '</td>' +
+      '<td class="num">' + formatRupiah(t.qr) + '</td>' +
+      '<td class="num">' + formatRupiah(t.hutang) + '</td>' +
+      '<td class="num">' + formatRupiah(t.coop) + '</td>' +
+      '<td class="num">' + formatRupiah(t.consignment) + '</td>' +
+      '<td class="num">' + formatRupiah(t.total) + '</td>' +
+      '</tr>';
+  });
+
+  byId('shiftReportBody').innerHTML = rows.length
+    ? rows.join('')
+    : '<tr><td colspan="8" class="empty">Tidak ada shift pada tanggal ini.</td></tr>';
+
+  byId('dailySummary').innerHTML =
+    infoCard('Total penjualan', formatRupiah(sum.total)) +
+    infoCard('Cash', formatRupiah(sum.cash)) +
+    infoCard('Transfer / QR', formatRupiah(sum.qr)) +
+    infoCard('Hutang', formatRupiah(sum.hutang)) +
+    infoCard('Omzet koperasi', formatRupiah(sum.coop)) +
+    infoCard('Omzet titipan', formatRupiah(sum.consignment)) +
+    infoCard('Jumlah transaksi', String(sum.count)) +
+    infoCard('Selisih kas', hasClosed ? signedRupiah(diffTotal) : '-');
+}
+
+function exportSalesCSV() {
+  var date = byId('reportDate').value;
+  var shiftIds = shiftsForReportDate().map(function (s) { return s.id; });
+  var rows = [];
+  getData().transactions.forEach(function (trx) {
+    if (shiftIds.indexOf(trx.shiftId) === -1) return;
+    var shift = findShift(trx.shiftId);
+    trx.items.forEach(function (line) {
+      rows.push([
+        formatDateTime(trx.timestamp),
+        trx.id,
+        shift ? 'Shift ' + shift.shiftNumber : '',
+        shift ? shift.cashierName : '',
+        trx.paymentMethod,
+        line.type === 'COOP' ? 'Koperasi' : 'Titipan',
+        line.name,
+        line.price,
+        line.qty,
+        line.price * line.qty,
+        trx.debtorName || ''
+      ]);
+    });
+  });
+  if (!rows.length) {
+    showToast('Tidak ada transaksi pada tanggal ini.', true);
+    return;
+  }
+  exportCSV(
+    'mahoni-penjualan-' + date + '.csv',
+    ['Waktu', 'ID Transaksi', 'Shift', 'Kasir', 'Metode Bayar', 'Jenis', 'Barang', 'Harga', 'Qty', 'Subtotal', 'Pembeli'],
+    rows
+  );
+}
+
+function debtTransactions() {
+  return getData().transactions.filter(function (trx) {
+    return trx.paymentMethod === 'HUTANG';
+  }).sort(function (a, b) {
+    return a.timestamp < b.timestamp ? 1 : -1;
+  });
+}
+
+function shiftLabelOf(shiftId) {
+  var shift = findShift(shiftId);
+  return shift ? 'Shift ' + shift.shiftNumber : '-';
+}
+
+function renderDebts() {
+  var all = debtTransactions();
+  var filter = byId('debtFilter').value;
+  var rows = all.filter(function (trx) {
+    if (filter === 'UNPAID') return trx.debtStatus !== 'LUNAS';
+    if (filter === 'PAID') return trx.debtStatus === 'LUNAS';
+    return true;
+  });
+
+  var unpaidByName = {};
+  var unpaidTotal = 0;
+  all.forEach(function (trx) {
+    if (trx.debtStatus === 'LUNAS') return;
+    unpaidByName[trx.debtorName] = (unpaidByName[trx.debtorName] || 0) + trx.totalAmount;
+    unpaidTotal += trx.totalAmount;
+  });
+  var names = Object.keys(unpaidByName).sort();
+  byId('debtTotal').innerHTML = names.length
+    ? names.map(function (name) { return summaryLine(name, formatRupiah(unpaidByName[name])); }).join('') +
+      summaryLine('Total belum lunas', formatRupiah(unpaidTotal), true)
+    : '';
+
+  byId('debtBody').innerHTML = rows.length
+    ? rows.map(function (trx) {
+        var paid = trx.debtStatus === 'LUNAS';
+        return '<tr>' +
+          '<td>' + escapeHtml(trx.debtorName) + (trx.debtorNote ? '<br><small>' + escapeHtml(trx.debtorNote) + '</small>' : '') + '</td>' +
+          '<td>' + formatDateTime(trx.timestamp) + '</td>' +
+          '<td>' + shiftLabelOf(trx.shiftId) + '</td>' +
+          '<td class="num">' + formatRupiah(trx.totalAmount) + '</td>' +
+          '<td>' + (paid ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-danger">Belum lunas</span>') + '</td>' +
+          '<td>' + (paid ? formatDateOnly(trx.paidAt) : '<button type="button" class="btn btn-small btn-primary" onclick="markDebtPaid(\'' + safeId(trx.id) + '\')">Tandai Lunas</button>') + '</td>' +
+          '</tr>';
+      }).join('')
+    : '<tr><td colspan="6" class="empty">Tidak ada data hutang.</td></tr>';
+}
+
+function markDebtPaid(id) {
+  var trx = getData().transactions.find(function (t) { return t.id === id; });
+  if (!trx) return;
+  confirmAction('Tandai lunas', trx.debtorName + ' - ' + formatRupiah(trx.totalAmount) + '\nTransaksi ' + trx.id + ' ditandai lunas.', 'Tandai Lunas').then(function (ok) {
+    if (!ok) return;
+    var current = getData().transactions.find(function (t) { return t.id === id; });
+    if (!current) return;
+    current.debtStatus = 'LUNAS';
+    current.paidAt = toLocalISO();
+    commit();
+    renderAll();
+    showToast('Hutang ' + current.debtorName + ' lunas.');
+  });
+}
+
+function exportDebtCSV() {
+  var rows = debtTransactions().map(function (trx) {
+    return [
+      trx.debtorName,
+      trx.debtorNote || '',
+      formatDateTime(trx.timestamp),
+      shiftLabelOf(trx.shiftId),
+      trx.totalAmount,
+      trx.debtStatus === 'LUNAS' ? 'Lunas' : 'Belum Lunas',
+      trx.paidAt ? formatDateTime(trx.paidAt) : ''
+    ];
+  });
+  if (!rows.length) {
+    showToast('Belum ada data hutang.', true);
+    return;
+  }
+  exportCSV('mahoni-hutang-' + todayDate() + '.csv', ['Nama', 'Catatan', 'Tanggal', 'Shift', 'Nominal', 'Status', 'Tanggal Lunas'], rows);
+}
+
+function exportConsignmentCSV() {
+  var rows = getData().consignmentItems.map(function (item) {
+    return [
+      item.depositorName,
+      item.itemName,
+      item.session,
+      item.price,
+      item.initialQty,
+      item.soldQty,
+      item.soldQty * item.price,
+      item.returnedQty,
+      item.status === 'CARRIED_OVER' ? consignRemaining(item) : 0,
+      consignRemaining(item),
+      item.status
+    ];
+  });
+  if (!rows.length) {
+    showToast('Belum ada data titipan.', true);
+    return;
+  }
+  exportCSV(
+    'mahoni-titipan-' + todayDate() + '.csv',
+    ['Penitip', 'Barang', 'Sesi', 'Harga', 'Jumlah Awal', 'Terjual', 'Nilai Terjual', 'Diambil', 'Ditinggal', 'Sisa', 'Status'],
+    rows
+  );
+}
+
+function importBackup(event) {
+  var input = event.target;
+  var file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  confirmAction('Pulihkan backup', 'Semua data saat ini akan diganti dengan isi file ' + file.name + '.', 'Pulihkan', true).then(function (ok) {
+    if (!ok) return;
+    importBackupFile(file).then(function () {
+      uiState.cart = [];
+      resetProductForm();
+      renderAll();
+      showToast('Backup berhasil dipulihkan.');
+    }).catch(function (err) {
+      showToast(err.message, true);
+    });
+  });
+}
+
+function confirmResetData() {
+  confirmAction('Hapus semua data', 'Seluruh shift, produk, titipan, dan transaksi akan dihapus permanen. Unduh backup lebih dulu bila perlu.', 'Hapus Semua', true).then(function (ok) {
+    if (!ok) return;
+    resetAllData();
+    uiState.cart = [];
+    resetProductForm();
+    renderAll();
+    showToast('Semua data dihapus.');
+  });
+}
+
+function renderAll() {
+  renderShiftState();
+  renderLowStock();
+  renderCatalog();
+  renderCart();
+  renderConsignments();
+  renderProducts();
+  renderShiftPanel();
+  renderReports();
+  renderDebts();
+}
+
+function initApp() {
+  byId('reportDate').value = todayDate();
+  updateClock();
+  setInterval(updateClock, 30000);
+  selectPayment('CASH');
+  renderAll();
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && uiState.modal) closeModal(false);
+  });
+
+  byId('modalRoot').addEventListener('click', function (event) {
+    if (event.target === byId('modalRoot')) closeModal(false);
+  });
+
+  window.addEventListener('storage', function (event) {
+    if (event.key !== STORAGE_KEY) return;
+    loadData();
+    renderAll();
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}
