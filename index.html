@@ -7,7 +7,7 @@
   <title>Mahoni Desk</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="kasir-mode">
   <header class="topbar">
     <div class="topbar-brand">
       <h1>Mahoni Desk</h1>
@@ -24,19 +24,24 @@
   <main class="content">
     <section id="page-kasir" class="page is-active">
       <div id="noShiftNotice" class="alert alert-info" hidden>
-        Belum ada shift aktif. Buka shift di tab Shift &amp; Laporan sebelum memproses transaksi.
+        <span>Belum ada shift aktif.</span>
         <button type="button" class="btn btn-small" onclick="switchTab('laporan')">Buka Shift</button>
       </div>
 
       <div class="pos-layout">
         <div class="pos-catalog">
-          <div class="catalog-tools">
-            <input type="search" id="catalogSearch" class="input" placeholder="Cari produk atau titipan" oninput="renderCatalog()" autocomplete="off">
-            <div class="chip-row" role="group" aria-label="Filter katalog">
-              <button type="button" class="chip is-active" data-filter="all" onclick="setCatalogFilter('all')">Semua</button>
-              <button type="button" class="chip" data-filter="coop" onclick="setCatalogFilter('coop')">Koperasi</button>
-              <button type="button" class="chip" data-filter="consign" onclick="setCatalogFilter('consign')">Titipan</button>
+          <div class="category-bar">
+            <div class="chip-row" role="group" aria-label="Kategori">
+              <button type="button" class="chip is-active" data-category="quick" onclick="setCategory('quick')">★ Cepat</button>
+              <button type="button" class="chip" data-category="MINUMAN" onclick="setCategory('MINUMAN')">Minuman</button>
+              <button type="button" class="chip" data-category="MAKANAN" onclick="setCategory('MAKANAN')">Makanan</button>
+              <button type="button" class="chip" data-category="ROKOK" onclick="setCategory('ROKOK')">Rokok</button>
+              <button type="button" class="chip" data-category="TITIPAN" onclick="setCategory('TITIPAN')">Titipan</button>
             </div>
+            <button type="button" id="searchToggle" class="chip chip-search" onclick="toggleSearch()">Cari</button>
+          </div>
+          <div id="searchWrap" class="search-wrap" hidden>
+            <input type="search" id="catalogSearch" class="input" placeholder="Cari produk atau titipan" oninput="renderCatalog()" autocomplete="off">
           </div>
           <div id="catalogGrid" class="catalog-grid"></div>
         </div>
@@ -59,36 +64,28 @@
           </div>
 
           <div id="cashFields" class="pay-fields">
-            <label class="field">
-              <span>Uang diterima</span>
-              <input type="number" id="cashReceived" class="input" inputmode="numeric" min="0" placeholder="0" oninput="calcChange()">
-            </label>
+            <input type="number" id="cashReceived" class="input" inputmode="numeric" min="0" placeholder="Uang diterima" aria-label="Uang diterima" oninput="calcChange()">
             <div class="quick-cash" id="quickCash"></div>
-            <div class="change-row">
-              <span>Kembalian</span>
-              <strong id="cashChange">Rp 0</strong>
-            </div>
           </div>
 
           <div id="qrFields" class="pay-fields" hidden>
-            <label class="field">
-              <span>Catatan referensi (opsional)</span>
-              <input type="text" id="qrNote" class="input" placeholder="Contoh: 4 digit akhir referensi">
-            </label>
+            <input type="text" id="qrNote" class="input" placeholder="Catatan referensi (opsional)" aria-label="Catatan referensi">
           </div>
 
           <div id="debtFields" class="pay-fields" hidden>
-            <label class="field">
-              <span>Nama pembeli / karyawan</span>
-              <input type="text" id="debtorName" class="input" placeholder="Wajib diisi" autocomplete="off">
-            </label>
-            <label class="field">
-              <span>Catatan / departemen (opsional)</span>
-              <input type="text" id="debtorNote" class="input" placeholder="Bayar gajian">
-            </label>
+            <div class="pay-fields-row">
+              <input type="text" id="debtorName" class="input" placeholder="Nama pembeli (wajib)" aria-label="Nama pembeli" autocomplete="off">
+              <input type="text" id="debtorNote" class="input" placeholder="Catatan / dept." aria-label="Catatan atau departemen" autocomplete="off">
+            </div>
           </div>
 
-          <button type="button" id="checkoutBtn" class="btn btn-primary btn-block" onclick="checkout()">Selesaikan Transaksi</button>
+          <div class="checkout-row">
+            <div class="change-row" id="changeRow">
+              <span>Kembalian</span>
+              <strong id="cashChange">Rp 0</strong>
+            </div>
+            <button type="button" id="checkoutBtn" class="btn btn-primary" onclick="checkout()">Bayar</button>
+          </div>
         </aside>
       </div>
     </section>
@@ -186,6 +183,14 @@
             <input type="text" id="productName" class="input" required autocomplete="off">
           </label>
           <label class="field">
+            <span>Kategori</span>
+            <select id="productCategory" class="input">
+              <option value="MINUMAN">Minuman</option>
+              <option value="MAKANAN">Makanan</option>
+              <option value="ROKOK">Rokok</option>
+            </select>
+          </label>
+          <label class="field">
             <span>Harga jual</span>
             <input type="number" id="productPrice" class="input" inputmode="numeric" min="0" required>
           </label>
@@ -214,6 +219,7 @@
             <thead>
               <tr>
                 <th>Produk</th>
+                <th>Kategori</th>
                 <th class="num">Harga</th>
                 <th class="num">Stok</th>
                 <th class="num">Minimum</th>
