@@ -116,6 +116,28 @@ button {
   white-space: nowrap;
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.install-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 2px 14px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--green-900);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.install-btn:active {
+  background: var(--green-100);
+}
+
 .shift-badge {
   flex-shrink: 1;
   min-width: 0;
