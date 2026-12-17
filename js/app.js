@@ -3,6 +3,8 @@
 const QUICK_CASH_STEPS = [5000, 10000, 20000, 50000, 100000];
 const MAX_QTY = 100000;
 const QUICK_LIMIT = 9;
+const PHOTO_SIZE = 256;
+const PHOTO_QUALITY = 0.75;
 const CATEGORY_LABELS = { MINUMAN: 'Minuman', MAKANAN: 'Makanan', ROKOK: 'Rokok' };
 
 const uiState = {
@@ -11,6 +13,7 @@ const uiState = {
   category: 'quick',
   searchOpen: false,
   stickCart: false,
+  photos: { product: undefined, consign: undefined },
   modal: null,
   toastTimer: null
 };
@@ -36,6 +39,82 @@ function toAmount(value) {
 }
 
 var salesCache = { key: '', counts: {} };
+
+function safePhoto(value) {
+  return typeof value === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(value) ? value : '';
+}
+
+function thumbHtml(photo) {
+  var src = safePhoto(photo);
+  return src ? '<img class="thumb" alt="" src="' + src + '">' : '';
+}
+
+function compressPhoto(file) {
+  return new Promise(function (resolve, reject) {
+    if (!file.type || file.type.indexOf('image/') !== 0) {
+      reject(new Error('File harus berupa gambar.'));
+      return;
+    }
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      var canvas = document.createElement('canvas');
+      canvas.width = PHOTO_SIZE;
+      canvas.height = PHOTO_SIZE;
+      var ctx = canvas.getContext('2d');
+      var side = Math.min(img.naturalWidth, img.naturalHeight);
+      var sx = (img.naturalWidth - side) / 2;
+      var sy = (img.naturalHeight - side) / 2;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, PHOTO_SIZE, PHOTO_SIZE);
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+      resolve(canvas.toDataURL('image/jpeg', PHOTO_QUALITY));
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      reject(new Error('Foto tidak bisa dibaca. Coba format JPG atau PNG.'));
+    };
+    img.src = url;
+  });
+}
+
+function showPhotoPreview(target, src) {
+  var preview = byId(target + 'PhotoPreview');
+  if (src) {
+    preview.src = src;
+  } else {
+    preview.removeAttribute('src');
+  }
+  preview.hidden = !src;
+  byId(target + 'PhotoClear').hidden = !src;
+}
+
+function handlePhotoInput(event, target) {
+  var input = event.target;
+  var file = input.files && input.files[0];
+  if (!file) return;
+  compressPhoto(file).then(function (dataUrl) {
+    uiState.photos[target] = dataUrl;
+    showPhotoPreview(target, dataUrl);
+  }).catch(function (err) {
+    showToast(err.message, true);
+  }).then(function () {
+    input.value = '';
+  });
+}
+
+function clearPhoto(target) {
+  uiState.photos[target] = '';
+  byId(target + 'Photo').value = '';
+  showPhotoPreview(target, '');
+}
+
+function resetPhotoField(target) {
+  uiState.photos[target] = undefined;
+  byId(target + 'Photo').value = '';
+  showPhotoPreview(target, '');
+}
 
 function guessCategory(name) {
   var text = String(name || '').toLowerCase();
@@ -354,13 +433,17 @@ function toggleSearch() {
 function coopTile(product) {
   var inCart = cartQtyOf('COOP', product.id);
   var disabled = product.stock < 1 || inCart >= product.stock;
-  var classes = 'catalog-item' + (isLowStock(product) ? ' is-low' : '') + (inCart ? ' is-picked' : '');
+  var photo = safePhoto(product.photo);
+  var classes = 'catalog-item' + (photo ? ' has-photo' : '') + (isLowStock(product) ? ' is-low' : '') + (inCart ? ' is-picked' : '');
+  var name = '<span class="catalog-name">' + escapeHtml(product.name) + '</span>';
+  var foot = '<span class="catalog-foot"><span class="catalog-price">' + formatRupiah(product.price) + '</span>' +
+    '<span class="catalog-stock">' + (product.stock < 1 ? 'Habis' : 'Sisa ' + product.stock) + '</span></span>';
   return '<button type="button" class="' + classes + '"' + (disabled ? ' disabled' : '') +
     ' onclick="addToCart(\'COOP\', \'' + safeId(product.id) + '\')">' +
     (inCart ? '<span class="catalog-qty">' + inCart + '</span>' : '') +
-    '<span class="catalog-name">' + escapeHtml(product.name) + '</span>' +
-    '<span class="catalog-foot"><span class="catalog-price">' + formatRupiah(product.price) + '</span>' +
-    '<span class="catalog-stock">' + (product.stock < 1 ? 'Habis' : 'Sisa ' + product.stock) + '</span></span>' +
+    (photo
+      ? '<img class="catalog-photo" alt="" src="' + photo + '"><span class="catalog-info">' + name + foot + '</span>'
+      : name + foot) +
     '</button>';
 }
 
@@ -368,13 +451,19 @@ function consignTile(item) {
   var remaining = consignRemaining(item);
   var inCart = cartQtyOf('CONSIGNMENT', item.id);
   var disabled = inCart >= remaining;
-  return '<button type="button" class="catalog-item' + (inCart ? ' is-picked' : '') + '"' + (disabled ? ' disabled' : '') +
+  var photo = safePhoto(item.photo);
+  var classes = 'catalog-item' + (photo ? ' has-photo' : '') + (inCart ? ' is-picked' : '');
+  var name = '<span class="catalog-name">' + escapeHtml(item.itemName) + '</span>';
+  var owner = '<span class="catalog-stock">oleh ' + escapeHtml(item.depositorName) + '</span>';
+  var foot = '<span class="catalog-foot"><span class="catalog-price">' + formatRupiah(item.price) + '</span>' +
+    '<span class="catalog-stock">Sisa ' + remaining + '</span></span>';
+  return '<button type="button" class="' + classes + '"' + (disabled ? ' disabled' : '') +
+    ' title="' + escapeHtml('Titipan ' + item.depositorName) + '"' +
     ' onclick="addToCart(\'CONSIGNMENT\', \'' + safeId(item.id) + '\')">' +
     (inCart ? '<span class="catalog-qty">' + inCart + '</span>' : '') +
-    '<span class="catalog-name">' + escapeHtml(item.itemName) + '</span>' +
-    '<span class="catalog-stock">oleh ' + escapeHtml(item.depositorName) + '</span>' +
-    '<span class="catalog-foot"><span class="catalog-price">' + formatRupiah(item.price) + '</span>' +
-    '<span class="catalog-stock">Sisa ' + remaining + '</span></span>' +
+    (photo
+      ? '<img class="catalog-photo" alt="" src="' + photo + '"><span class="catalog-info">' + name + foot + '</span>'
+      : name + owner + foot) +
     '</button>';
 }
 
@@ -643,7 +732,7 @@ function saveConsignment(event) {
     return;
   }
   var data = getData();
-  data.consignmentItems.push({
+  var created = {
     id: generateId('TTP', data.consignmentItems),
     depositorName: depositor,
     itemName: itemName,
@@ -655,9 +744,12 @@ function saveConsignment(event) {
     carriedOverQty: 0,
     status: 'ACTIVE',
     createdAt: toLocalISO()
-  });
+  };
+  if (uiState.photos.consign) created.photo = uiState.photos.consign;
+  data.consignmentItems.push(created);
   commit();
   byId('consignForm').reset();
+  resetPhotoField('consign');
   updateConsignProfit();
   renderAll();
   showToast('Titipan ' + itemName + ' dari ' + depositor + ' disimpan.');
@@ -696,7 +788,7 @@ function renderConsignments() {
           : '-';
         return '<tr>' +
           '<td>' + escapeHtml(item.depositorName) + '</td>' +
-          '<td>' + escapeHtml(item.itemName) + '</td>' +
+          '<td><div class="name-cell">' + thumbHtml(item.photo) + '<span>' + escapeHtml(item.itemName) + '</span></div></td>' +
           '<td class="num">' + formatRupiah(item.price) + '</td>' +
           '<td class="num">' + (unitProfit === null ? '-' : formatRupiah(item.costPrice)) + '</td>' +
           '<td class="num">' + (unitProfit === null ? '-' : formatRupiah(unitProfit)) + '</td>' +
@@ -803,7 +895,8 @@ function renderProducts() {
         var low = isLowStock(product);
         var id = safeId(product.id);
         return '<tr' + (low ? ' class="is-low"' : '') + '>' +
-          '<td>' + escapeHtml(product.name) + (low ? ' <span class="badge badge-warning">Menipis</span>' : '') + '</td>' +
+          '<td><div class="name-cell">' + thumbHtml(product.photo) + '<span>' + escapeHtml(product.name) +
+          (low ? ' <span class="badge badge-warning">Menipis</span>' : '') + '</span></div></td>' +
           '<td><span class="badge badge-muted">' + CATEGORY_LABELS[productCategory(product)] + '</span></td>' +
           '<td class="num">' + formatRupiah(product.price) + '</td>' +
           '<td class="num">' + product.stock + '</td>' +
@@ -833,6 +926,7 @@ function resetProductForm() {
   byId('productFormTitle').textContent = 'Tambah Produk Koperasi';
   byId('productSubmitBtn').textContent = 'Simpan Produk';
   byId('productCancelBtn').hidden = true;
+  resetPhotoField('product');
 }
 
 function cancelEditProduct() {
@@ -856,11 +950,18 @@ function saveProduct(event) {
     minStock: toAmount(byId('productMinStock').value)
   };
 
+  var photo = uiState.photos.product;
   if (editingId) {
     var existing = data.cooperativeProducts.find(function (p) { return p.id === editingId; });
-    if (existing) Object.assign(existing, fields);
+    if (existing) {
+      Object.assign(existing, fields);
+      if (photo === '') delete existing.photo;
+      else if (photo) existing.photo = photo;
+    }
   } else {
-    data.cooperativeProducts.push(Object.assign({ id: generateId('PRD', data.cooperativeProducts) }, fields));
+    var created = Object.assign({ id: generateId('PRD', data.cooperativeProducts) }, fields);
+    if (photo) created.photo = photo;
+    data.cooperativeProducts.push(created);
   }
 
   commit();
@@ -878,6 +979,8 @@ function editProduct(id) {
   byId('productPrice').value = product.price;
   byId('productStock').value = product.stock;
   byId('productMinStock').value = product.minStock;
+  uiState.photos.product = undefined;
+  showPhotoPreview('product', safePhoto(product.photo));
   byId('productFormTitle').textContent = 'Ubah Produk Koperasi';
   byId('productSubmitBtn').textContent = 'Simpan Perubahan';
   byId('productCancelBtn').hidden = false;
