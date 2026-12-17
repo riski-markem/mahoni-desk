@@ -118,6 +118,17 @@
             <span>Untung koperasi / unit</span>
             <strong id="consignProfit" class="diff-value">Rp 0</strong>
           </div>
+          <div class="field">
+            <span>Foto (opsional)</span>
+            <div class="photo-row">
+              <img id="consignPhotoPreview" class="photo-preview" alt="" hidden>
+              <label class="btn btn-ghost btn-small photo-pick">
+                Pilih / Ambil Foto
+                <input type="file" id="consignPhoto" accept="image/*" hidden onchange="handlePhotoInput(event, 'consign')">
+              </label>
+              <button type="button" id="consignPhotoClear" class="btn btn-ghost btn-small" onclick="clearPhoto('consign')" hidden>Hapus Foto</button>
+            </div>
+          </div>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Simpan Titipan</button>
           </div>
@@ -205,6 +216,17 @@
             <span>Batas stok minimum</span>
             <input type="number" id="productMinStock" class="input" inputmode="numeric" min="0" required>
           </label>
+          <div class="field">
+            <span>Foto (opsional)</span>
+            <div class="photo-row">
+              <img id="productPhotoPreview" class="photo-preview" alt="" hidden>
+              <label class="btn btn-ghost btn-small photo-pick">
+                Pilih / Ambil Foto
+                <input type="file" id="productPhoto" accept="image/*" hidden onchange="handlePhotoInput(event, 'product')">
+              </label>
+              <button type="button" id="productPhotoClear" class="btn btn-ghost btn-small" onclick="clearPhoto('product')" hidden>Hapus Foto</button>
+            </div>
+          </div>
           <div class="form-actions">
             <button type="submit" id="productSubmitBtn" class="btn btn-primary">Simpan Produk</button>
             <button type="button" id="productCancelBtn" class="btn btn-ghost" onclick="cancelEditProduct()" hidden>Batal</button>
