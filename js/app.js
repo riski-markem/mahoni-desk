@@ -209,7 +209,7 @@ function isLowStock(product) {
 }
 
 function shiftTotals(shiftId) {
-  var totals = { cash: 0, qr: 0, hutang: 0, coop: 0, consignment: 0, total: 0, count: 0 };
+  var totals = { cash: 0, qr: 0, hutang: 0, coop: 0, consignment: 0, consignPayable: 0, consignProfit: 0, total: 0, count: 0 };
   getData().transactions.forEach(function (trx) {
     if (trx.shiftId !== shiftId) return;
     totals.count += 1;
@@ -219,8 +219,15 @@ function shiftTotals(shiftId) {
     else if (trx.paymentMethod === 'HUTANG') totals.hutang += trx.totalAmount;
     trx.items.forEach(function (line) {
       var value = line.price * line.qty;
-      if (line.type === 'COOP') totals.coop += value;
-      else totals.consignment += value;
+      if (line.type === 'COOP') {
+        totals.coop += value;
+        return;
+      }
+      totals.consignment += value;
+      if (typeof line.cost === 'number') {
+        totals.consignPayable += line.cost * line.qty;
+        totals.consignProfit += (line.price - line.cost) * line.qty;
+      }
     });
   });
   return totals;
@@ -243,7 +250,8 @@ function lookupItem(type, refId) {
     name: item.itemName,
     price: item.price,
     available: isConsignSellable(item) ? consignRemaining(item) : 0,
-    sub: 'Titipan ' + item.depositorName
+    sub: 'Titipan ' + item.depositorName,
+    cost: item.costPrice
   };
 }
 
@@ -255,7 +263,7 @@ function syncCart() {
     if (!ref || ref.available < 1) return;
     var qty = Math.min(entry.qty, ref.available);
     kept.push({ type: entry.type, refId: entry.refId, qty: qty });
-    lines.push({ type: entry.type, refId: entry.refId, qty: qty, name: ref.name, price: ref.price, available: ref.available, sub: ref.sub });
+    lines.push({ type: entry.type, refId: entry.refId, qty: qty, name: ref.name, price: ref.price, available: ref.available, sub: ref.sub, cost: ref.cost });
   });
   uiState.cart = kept;
   return lines;
@@ -559,7 +567,9 @@ function checkout() {
     paymentMethod: method,
     totalAmount: total,
     items: lines.map(function (line) {
-      return { type: line.type, refId: line.refId, name: line.name, price: line.price, qty: line.qty };
+      var entry = { type: line.type, refId: line.refId, name: line.name, price: line.price, qty: line.qty };
+      if (line.type === 'CONSIGNMENT' && typeof line.cost === 'number') entry.cost = line.cost;
+      return entry;
     })
   };
 
@@ -608,14 +618,28 @@ function checkout() {
     : trx.id + ' selesai.');
 }
 
+function updateConsignProfit() {
+  var profit = toAmount(byId('consignPrice').value) - toAmount(byId('consignCost').value);
+  var node = byId('consignProfit');
+  node.textContent = formatRupiah(profit);
+  node.classList.toggle('is-positive', profit > 0);
+  node.classList.toggle('is-negative', profit < 0);
+}
+
 function saveConsignment(event) {
   event.preventDefault();
   var depositor = byId('depositorName').value.trim();
   var itemName = byId('consignItemName').value.trim();
   var price = toAmount(byId('consignPrice').value);
+  var cost = toAmount(byId('consignCost').value);
   var qty = toAmount(byId('consignQty').value);
   if (!depositor || !itemName || qty < 1) {
     showToast('Lengkapi nama penitip, barang, dan jumlah.', true);
+    return;
+  }
+  if (cost > price) {
+    showToast('Harga setor tidak boleh lebih besar dari harga jual.', true);
+    byId('consignCost').focus();
     return;
   }
   var data = getData();
@@ -624,7 +648,7 @@ function saveConsignment(event) {
     depositorName: depositor,
     itemName: itemName,
     price: price,
-    session: byId('consignSession').value,
+    costPrice: cost,
     initialQty: qty,
     soldQty: 0,
     returnedQty: 0,
@@ -634,6 +658,7 @@ function saveConsignment(event) {
   });
   commit();
   byId('consignForm').reset();
+  updateConsignProfit();
   renderAll();
   showToast('Titipan ' + itemName + ' dari ' + depositor + ' disimpan.');
 }
@@ -643,6 +668,10 @@ function consignStatusBadge(item) {
   if (consignRemaining(item) === 0) return '<span class="badge badge-success">Habis terjual</span>';
   if (item.status === 'CARRIED_OVER') return '<span class="badge badge-warning">Ditinggal / lanjut</span>';
   return '<span class="badge badge-consign">Aktif</span>';
+}
+
+function consignUnitProfit(item) {
+  return typeof item.costPrice === 'number' ? item.price - item.costPrice : null;
 }
 
 function renderConsignments() {
@@ -658,6 +687,7 @@ function renderConsignments() {
   byId('consignTableBody').innerHTML = rows.length
     ? rows.map(function (item) {
         var remaining = consignRemaining(item);
+        var unitProfit = consignUnitProfit(item);
         var actions = isConsignSellable(item)
           ? '<div class="row-actions">' +
             '<button type="button" class="btn btn-small btn-ghost" onclick="takeRemaining(\'' + safeId(item.id) + '\')">Ambil Sisa</button>' +
@@ -667,8 +697,9 @@ function renderConsignments() {
         return '<tr>' +
           '<td>' + escapeHtml(item.depositorName) + '</td>' +
           '<td>' + escapeHtml(item.itemName) + '</td>' +
-          '<td>' + escapeHtml(item.session) + '</td>' +
           '<td class="num">' + formatRupiah(item.price) + '</td>' +
+          '<td class="num">' + (unitProfit === null ? '-' : formatRupiah(item.costPrice)) + '</td>' +
+          '<td class="num">' + (unitProfit === null ? '-' : formatRupiah(unitProfit)) + '</td>' +
           '<td class="num">' + item.initialQty + '</td>' +
           '<td class="num">' + item.soldQty + '</td>' +
           '<td class="num">' + remaining + '</td>' +
@@ -676,16 +707,20 @@ function renderConsignments() {
           '<td>' + actions + '</td>' +
           '</tr>';
       }).join('')
-    : '<tr><td colspan="9" class="empty">Belum ada data titipan.</td></tr>';
+    : '<tr><td colspan="10" class="empty">Belum ada data titipan.</td></tr>';
 
   var grouped = {};
   data.consignmentItems.forEach(function (item) {
     var key = item.depositorName;
-    if (!grouped[key]) grouped[key] = { initial: 0, sold: 0, value: 0, returned: 0, carried: 0 };
+    if (!grouped[key]) grouped[key] = { initial: 0, sold: 0, value: 0, payable: 0, profit: 0, returned: 0, carried: 0 };
     var group = grouped[key];
     group.initial += item.initialQty;
     group.sold += item.soldQty;
     group.value += item.soldQty * item.price;
+    if (typeof item.costPrice === 'number') {
+      group.payable += item.soldQty * item.costPrice;
+      group.profit += item.soldQty * (item.price - item.costPrice);
+    }
     group.returned += item.returnedQty;
     if (item.status === 'CARRIED_OVER') group.carried += consignRemaining(item);
   });
@@ -698,10 +733,12 @@ function renderConsignments() {
           '<td class="num">' + g.initial + '</td>' +
           '<td class="num">' + g.sold + '</td>' +
           '<td class="num">' + formatRupiah(g.value) + '</td>' +
+          '<td class="num">' + formatRupiah(g.payable) + '</td>' +
+          '<td class="num">' + formatRupiah(g.profit) + '</td>' +
           '<td class="num">' + g.returned + '</td>' +
           '<td class="num">' + g.carried + '</td></tr>';
       }).join('')
-    : '<tr><td colspan="6" class="empty">Belum ada rekap.</td></tr>';
+    : '<tr><td colspan="8" class="empty">Belum ada rekap.</td></tr>';
 }
 
 function findConsignment(id) {
@@ -1016,7 +1053,7 @@ function shiftsForReportDate() {
 
 function renderReports() {
   var shifts = shiftsForReportDate();
-  var sum = { cash: 0, qr: 0, hutang: 0, coop: 0, consignment: 0, total: 0, count: 0 };
+  var sum = { cash: 0, qr: 0, hutang: 0, coop: 0, consignment: 0, consignPayable: 0, consignProfit: 0, total: 0, count: 0 };
   var diffTotal = 0;
   var hasClosed = false;
 
@@ -1050,6 +1087,8 @@ function renderReports() {
     infoCard('Hutang', formatRupiah(sum.hutang)) +
     infoCard('Omzet koperasi', formatRupiah(sum.coop)) +
     infoCard('Omzet titipan', formatRupiah(sum.consignment)) +
+    infoCard('Untung titipan', formatRupiah(sum.consignProfit)) +
+    infoCard('Hak penitip', formatRupiah(sum.consignPayable)) +
     infoCard('Jumlah transaksi', String(sum.count)) +
     infoCard('Selisih kas', hasClosed ? signedRupiah(diffTotal) : '-');
 }
@@ -1174,14 +1213,18 @@ function exportDebtCSV() {
 
 function exportConsignmentCSV() {
   var rows = getData().consignmentItems.map(function (item) {
+    var known = typeof item.costPrice === 'number';
     return [
       item.depositorName,
       item.itemName,
-      item.session,
       item.price,
+      known ? item.costPrice : '',
+      known ? item.price - item.costPrice : '',
       item.initialQty,
       item.soldQty,
       item.soldQty * item.price,
+      known ? item.soldQty * item.costPrice : '',
+      known ? item.soldQty * (item.price - item.costPrice) : '',
       item.returnedQty,
       item.status === 'CARRIED_OVER' ? consignRemaining(item) : 0,
       consignRemaining(item),
@@ -1194,7 +1237,7 @@ function exportConsignmentCSV() {
   }
   exportCSV(
     'mahoni-titipan-' + todayDate() + '.csv',
-    ['Penitip', 'Barang', 'Sesi', 'Harga', 'Jumlah Awal', 'Terjual', 'Nilai Terjual', 'Diambil', 'Ditinggal', 'Sisa', 'Status'],
+    ['Penitip', 'Barang', 'Harga Jual', 'Harga Setor', 'Untung/Unit', 'Jumlah Awal', 'Terjual', 'Nilai Terjual', 'Hak Penitip', 'Untung Koperasi', 'Diambil', 'Ditinggal', 'Sisa', 'Status'],
     rows
   );
 }
