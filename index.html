@@ -104,20 +104,20 @@
           </label>
           <label class="field">
             <span>Harga jual</span>
-            <input type="number" id="consignPrice" class="input" inputmode="numeric" min="0" required>
+            <input type="number" id="consignPrice" class="input" inputmode="numeric" min="0" required oninput="updateConsignProfit()">
+          </label>
+          <label class="field">
+            <span>Harga setor ke penitip</span>
+            <input type="number" id="consignCost" class="input" inputmode="numeric" min="0" required oninput="updateConsignProfit()">
           </label>
           <label class="field">
             <span>Jumlah awal</span>
             <input type="number" id="consignQty" class="input" inputmode="numeric" min="1" required>
           </label>
-          <label class="field">
-            <span>Sesi setoran</span>
-            <select id="consignSession" class="input">
-              <option value="Pagi">Sesi 1 / Pagi</option>
-              <option value="Sore">Sesi 2 / Sore</option>
-              <option value="Malam">Sesi 3 / Malam</option>
-            </select>
-          </label>
+          <div class="field">
+            <span>Untung koperasi / unit</span>
+            <strong id="consignProfit" class="diff-value">Rp 0</strong>
+          </div>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Simpan Titipan</button>
           </div>
@@ -139,8 +139,9 @@
               <tr>
                 <th>Penitip</th>
                 <th>Barang</th>
-                <th>Sesi</th>
-                <th class="num">Harga</th>
+                <th class="num">Harga Jual</th>
+                <th class="num">Harga Setor</th>
+                <th class="num">Untung/Unit</th>
                 <th class="num">Awal</th>
                 <th class="num">Terjual</th>
                 <th class="num">Sisa</th>
@@ -163,6 +164,8 @@
                 <th class="num">Awal</th>
                 <th class="num">Terjual</th>
                 <th class="num">Nilai Terjual</th>
+                <th class="num">Hak Penitip</th>
+                <th class="num">Untung Koperasi</th>
                 <th class="num">Diambil</th>
                 <th class="num">Ditinggal</th>
               </tr>
