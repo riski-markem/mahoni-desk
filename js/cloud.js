@@ -2,7 +2,7 @@
 
 var cloud = (function () {
   var ROOT_PATH = 'mahoniSpace';
-  var COLLECTIONS = ['shifts', 'cooperativeProducts', 'consignmentItems', 'transactions'];
+  var COLLECTIONS = ['shifts', 'cooperativeProducts', 'consignmentItems', 'transactions', 'members', 'settings'];
   var COUNTER_FIELDS = ['stock', 'soldQty'];
   var CHANGE_DELAY = 80;
 
@@ -24,7 +24,7 @@ var cloud = (function () {
   var changeTimer = null;
 
   function emptySynced() {
-    return { shifts: {}, cooperativeProducts: {}, consignmentItems: {}, transactions: {}, photos: {} };
+    return { shifts: {}, cooperativeProducts: {}, consignmentItems: {}, transactions: {}, members: {}, settings: {}, photos: {} };
   }
 
   function clone(value) {
@@ -107,7 +107,7 @@ var cloud = (function () {
   function applyPhoto(id, value) {
     if (value) synced.photos[id] = value;
     else delete synced.photos[id];
-    ['cooperativeProducts', 'consignmentItems'].forEach(function (collection) {
+    ['cooperativeProducts', 'consignmentItems', 'members'].forEach(function (collection) {
       var entity = findById(getData()[collection], id);
       if (!entity) return;
       if (value) entity.photo = value;
