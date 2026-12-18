@@ -188,7 +188,7 @@ function showToast(message, isError) {
 
 function commit() {
   if (!saveData(getData())) {
-    showToast('Penyimpanan perangkat penuh atau diblokir. Segera unduh backup.', true);
+    showToast('Data belum tersambung ke server. Coba lagi sesaat.', true);
     return false;
   }
   return true;
@@ -679,7 +679,7 @@ function checkout() {
   var total = cartTotal(lines);
   var method = uiState.payment;
   var trx = {
-    id: generateId('TRX', data.transactions),
+    id: generateId('TRX'),
     shiftId: shift.id,
     timestamp: toLocalISO(),
     paymentMethod: method,
@@ -763,7 +763,7 @@ function saveConsignment(event) {
   }
   var data = getData();
   var created = {
-    id: generateId('TTP', data.consignmentItems),
+    id: generateId('TTP'),
     depositorName: depositor,
     itemName: itemName,
     price: price,
@@ -993,7 +993,7 @@ function saveProduct(event) {
       else if (photo) existing.photo = photo;
     }
   } else {
-    var created = Object.assign({ id: generateId('PRD', data.cooperativeProducts) }, fields);
+    var created = Object.assign({ id: generateId('PRD') }, fields);
     if (photo) created.photo = photo;
     data.cooperativeProducts.push(created);
   }
@@ -1492,6 +1492,111 @@ if (window.matchMedia) {
   else if (standaloneQuery.addListener) standaloneQuery.addListener(updateInstallButton);
 }
 
+function showAuth(mode, message) {
+  byId('authRoot').hidden = mode === 'hidden';
+  byId('authLoading').hidden = mode !== 'loading';
+  byId('loginForm').hidden = mode !== 'login';
+  byId('authRetry').hidden = mode !== 'error';
+  byId('authMessage').textContent = message || '';
+  if (mode === 'login') byId('loginEmail').focus();
+}
+
+function renderSyncState(state) {
+  var node = byId('syncState');
+  node.className = 'sync-state is-' + state;
+  node.textContent = state === 'online' ? 'Tersinkron' : state === 'offline' ? 'Offline' : state === 'error' ? 'Gagal sinkron' : 'Menyambung';
+}
+
+function authErrorText(err) {
+  var code = err && err.code;
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-email') {
+    return 'Email atau kata sandi salah.';
+  }
+  if (code === 'auth/too-many-requests') return 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.';
+  if (code === 'auth/network-request-failed') return 'Tidak ada koneksi internet.';
+  if (code === 'auth/user-disabled') return 'Akun ini dinonaktifkan.';
+  return 'Gagal masuk. Coba lagi.';
+}
+
+function submitLogin(event) {
+  event.preventDefault();
+  var button = byId('loginBtn');
+  button.disabled = true;
+  byId('authMessage').textContent = '';
+  cloud.signIn(byId('loginEmail').value.trim(), byId('loginPassword').value).then(function () {
+    byId('loginPassword').value = '';
+    showAuth('loading');
+  }).catch(function (err) {
+    byId('authMessage').textContent = authErrorText(err);
+  }).then(function () {
+    button.disabled = false;
+  });
+}
+
+function logout() {
+  confirmAction('Keluar akun', 'Anda harus masuk lagi untuk memakai kasir di perangkat ini.', 'Keluar').then(function (ok) {
+    if (ok) cloud.signOut();
+  });
+}
+
+function offerLegacyUpload(cloudEmpty) {
+  if (!cloudEmpty) return;
+  var legacy = readLegacyData();
+  if (!hasLegacyContent(legacy)) return;
+  confirmAction(
+    'Data lama ditemukan',
+    'Perangkat ini menyimpan ' + legacy.cooperativeProducts.length + ' produk, ' + legacy.consignmentItems.length + ' titipan, ' +
+      legacy.shifts.length + ' shift, dan ' + legacy.transactions.length + ' transaksi dari versi sebelumnya. Unggah ke server agar bisa dipakai di semua HP?',
+    'Unggah'
+  ).then(function (ok) {
+    if (!ok) return;
+    saveData(legacy);
+    renderAll();
+    showToast('Data lama berhasil diunggah.');
+  });
+}
+
+function startCloud() {
+  showAuth('loading');
+  renderSyncState('connecting');
+  var started = cloud.start(FIREBASE_CONFIG, {
+    onSignedIn: function (user) {
+      byId('accountEmail').textContent = user.email || '-';
+      showAuth('loading');
+    },
+    onSignedOut: function () {
+      uiState.cart = [];
+      closePaymentSheet();
+      byId('accountEmail').textContent = '-';
+      renderSyncState('connecting');
+      renderAll();
+      showAuth('login');
+    },
+    onReady: function (cloudEmpty) {
+      salesCache.key = '';
+      renderAll();
+      showAuth('hidden');
+      offerLegacyUpload(cloudEmpty);
+    },
+    onChange: function () {
+      if (cloud.isReady()) renderAll();
+    },
+    onStatus: renderSyncState,
+    onError: function (err) {
+      var denied = !!err && (err.code === 'PERMISSION_DENIED' || /permission_denied/i.test(String(err.message)));
+      if (!cloud.isReady()) {
+        showAuth('error', denied
+          ? 'Akses database ditolak. Periksa aturan (Rules) Realtime Database.'
+          : 'Gagal memuat data. Periksa koneksi internet.');
+        return;
+      }
+      renderSyncState('error');
+      showToast(denied ? 'Akses ditolak oleh database.' : 'Perubahan belum tersimpan ke server.', true);
+    }
+  });
+  if (!started) showAuth('error', 'Layanan data tidak dapat dimuat. Periksa koneksi internet.');
+}
+
 function initApp() {
   byId('reportDate').value = todayDate();
   updateClock();
@@ -1515,11 +1620,7 @@ function initApp() {
     if (event.target === byId('modalRoot')) closeModal(false);
   });
 
-  window.addEventListener('storage', function (event) {
-    if (event.key !== STORAGE_KEY) return;
-    loadData();
-    renderAll();
-  });
+  startCloud();
 }
 
 if (document.readyState === 'loading') {
