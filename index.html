@@ -50,7 +50,6 @@
               <button type="button" class="chip" data-category="MINUMAN" onclick="setCategory('MINUMAN')">Minuman</button>
               <button type="button" class="chip" data-category="MAKANAN" onclick="setCategory('MAKANAN')">Makanan</button>
               <button type="button" class="chip" data-category="ROKOK" onclick="setCategory('ROKOK')">Rokok</button>
-              <button type="button" class="chip" data-category="TITIPAN" onclick="setCategory('TITIPAN')">Titipan</button>
             </div>
             <button type="button" id="searchToggle" class="chip chip-search" onclick="toggleSearch()">Cari</button>
           </div>
@@ -90,16 +89,23 @@
             <input type="text" id="consignItemName" class="input" required autocomplete="off">
           </label>
           <label class="field">
+            <span>Kategori di kasir</span>
+            <select id="consignCategory" class="input">
+              <option value="MINUMAN">Minuman</option>
+              <option value="MAKANAN">Makanan</option>
+            </select>
+          </label>
+          <label class="field">
             <span>Harga jual</span>
-            <input type="number" id="consignPrice" class="input" inputmode="numeric" min="0" required oninput="updateConsignProfit()">
+            <input type="text" id="consignPrice" class="input" inputmode="numeric" autocomplete="off" data-money required oninput="updateConsignProfit()">
           </label>
           <label class="field">
             <span>Harga setor ke penitip</span>
-            <input type="number" id="consignCost" class="input" inputmode="numeric" min="0" required oninput="updateConsignProfit()">
+            <input type="text" id="consignCost" class="input" inputmode="numeric" autocomplete="off" data-money required oninput="updateConsignProfit()">
           </label>
           <label class="field">
             <span>Jumlah awal</span>
-            <input type="number" id="consignQty" class="input" inputmode="numeric" min="1" required>
+            <input type="text" id="consignQty" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <div class="field">
             <span>Untung koperasi / unit</span>
@@ -131,46 +137,12 @@
             <option value="DONE">Selesai</option>
           </select>
         </div>
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Penitip</th>
-                <th>Barang</th>
-                <th class="num">Harga Jual</th>
-                <th class="num">Harga Setor</th>
-                <th class="num">Untung/Unit</th>
-                <th class="num">Awal</th>
-                <th class="num">Terjual</th>
-                <th class="num">Sisa</th>
-                <th>Status</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="consignTableBody"></tbody>
-          </table>
-        </div>
+        <div id="consignList" class="stock-list"></div>
       </div>
 
       <div class="card">
         <h2>Rekap per Penitip</h2>
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Penitip</th>
-                <th class="num">Awal</th>
-                <th class="num">Terjual</th>
-                <th class="num">Nilai Terjual</th>
-                <th class="num">Hak Penitip</th>
-                <th class="num">Untung Koperasi</th>
-                <th class="num">Diambil</th>
-                <th class="num">Ditinggal</th>
-              </tr>
-            </thead>
-            <tbody id="consignSummaryBody"></tbody>
-          </table>
-        </div>
+        <div id="consignSummaryList" class="stock-list"></div>
       </div>
     </section>
 
@@ -193,15 +165,15 @@
           </label>
           <label class="field">
             <span>Harga jual</span>
-            <input type="number" id="productPrice" class="input" inputmode="numeric" min="0" required>
+            <input type="text" id="productPrice" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <label class="field">
             <span>Stok saat ini</span>
-            <input type="number" id="productStock" class="input" inputmode="numeric" min="0" required>
+            <input type="text" id="productStock" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <label class="field">
             <span>Batas stok minimum</span>
-            <input type="number" id="productMinStock" class="input" inputmode="numeric" min="0" required>
+            <input type="text" id="productMinStock" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <div class="field">
             <span>Foto (opsional)</span>
@@ -249,7 +221,7 @@
           </label>
           <label class="field">
             <span>Modal awal tunai</span>
-            <input type="number" id="openingCash" class="input" inputmode="numeric" min="0" required>
+            <input type="text" id="openingCash" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Buka Shift</button>
@@ -262,7 +234,7 @@
           <div class="form-grid">
             <label class="field">
               <span>Uang tunai fisik di laci</span>
-              <input type="number" id="physicalCash" class="input" inputmode="numeric" min="0" oninput="updateCloseDiff()">
+              <input type="text" id="physicalCash" class="input" inputmode="numeric" autocomplete="off" data-money oninput="updateCloseDiff()">
             </label>
             <div class="field">
               <span>Selisih</span>
@@ -403,7 +375,7 @@
       </div>
 
       <div id="cashFields" class="pay-fields">
-        <input type="number" id="cashReceived" class="input" inputmode="numeric" min="0" placeholder="Uang diterima" aria-label="Uang diterima" oninput="calcChange()">
+        <input type="text" id="cashReceived" class="input" inputmode="numeric" autocomplete="off" data-money placeholder="Uang diterima" aria-label="Uang diterima" oninput="calcChange()">
         <div class="quick-cash" id="quickCash"></div>
       </div>
 
