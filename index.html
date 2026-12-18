@@ -76,13 +76,20 @@
     </section>
 
     <section id="page-titipan" class="page">
-      <div class="card">
+      <div class="chip-row consign-views" role="group" aria-label="Bagian titipan">
+        <button type="button" class="chip is-active" data-view="list" onclick="setConsignView('list')">Daftar</button>
+        <button type="button" class="chip" data-view="form" onclick="setConsignView('form')">Input</button>
+        <button type="button" class="chip" data-view="summary" onclick="setConsignView('summary')">Rekap Penitip</button>
+      </div>
+
+      <div id="consignPaneForm" class="card" hidden>
         <h2 id="consignFormTitle">Input Barang Titipan</h2>
         <form id="consignForm" class="form-grid" onsubmit="saveConsignment(event)">
           <input type="hidden" id="consignId">
           <label class="field">
             <span>Nama penitip</span>
-            <input type="text" id="depositorName" class="input" required autocomplete="off">
+            <input type="text" id="depositorName" class="input" list="depositorList" required autocomplete="off">
+            <datalist id="depositorList"></datalist>
           </label>
           <label class="field">
             <span>Nama barang</span>
@@ -129,7 +136,7 @@
         </form>
       </div>
 
-      <div class="card">
+      <div id="consignPaneList" class="card">
         <div class="card-head">
           <h2>Daftar Titipan</h2>
           <select id="consignFilter" class="input input-compact" onchange="renderConsignments()">
@@ -141,7 +148,7 @@
         <div id="consignList" class="stock-list"></div>
       </div>
 
-      <div class="card">
+      <div id="consignPaneSummary" class="card" hidden>
         <h2>Rekap per Penitip</h2>
         <div id="consignSummaryList" class="stock-list"></div>
       </div>
