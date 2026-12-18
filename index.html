@@ -21,7 +21,6 @@
       <h1>Kasir Mahoni Space</h1>
       <div class="topbar-meta">
         <span id="clockText" class="topbar-clock"></span>
-        <span id="syncState" class="sync-state is-connecting">Menyambung</span>
       </div>
     </div>
     <div class="topbar-actions">
@@ -78,8 +77,9 @@
 
     <section id="page-titipan" class="page">
       <div class="card">
-        <h2>Input Barang Titipan</h2>
+        <h2 id="consignFormTitle">Input Barang Titipan</h2>
         <form id="consignForm" class="form-grid" onsubmit="saveConsignment(event)">
+          <input type="hidden" id="consignId">
           <label class="field">
             <span>Nama penitip</span>
             <input type="text" id="depositorName" class="input" required autocomplete="off">
@@ -123,7 +123,8 @@
             </div>
           </div>
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Simpan Titipan</button>
+            <button type="submit" id="consignSubmitBtn" class="btn btn-primary">Simpan Titipan</button>
+            <button type="button" id="consignCancelBtn" class="btn btn-ghost" onclick="cancelEditConsign()" hidden>Batal</button>
           </div>
         </form>
       </div>
@@ -342,8 +343,8 @@
       <p id="authLoading" class="auth-status">Menghubungkan ke server...</p>
       <form id="loginForm" class="auth-form" onsubmit="submitLogin(event)" hidden>
         <label class="field">
-          <span>Email</span>
-          <input type="email" id="loginEmail" class="input" autocomplete="username" required>
+          <span>Username</span>
+          <input type="text" id="loginEmail" class="input" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         </label>
         <label class="field">
           <span>Kata sandi</span>
