@@ -122,33 +122,6 @@ button {
   overflow: hidden;
 }
 
-.sync-state {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.sync-state::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #f1d58f;
-}
-
-.sync-state.is-online::before {
-  background: #7ee2a8;
-}
-
-.sync-state.is-offline::before,
-.sync-state.is-error::before {
-  background: #ff8a80;
-}
-
 .topbar-clock {
   font-size: 0.76rem;
   opacity: 0.85;
