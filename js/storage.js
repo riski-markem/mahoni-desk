@@ -108,9 +108,7 @@ function nextMemberNumber(members) {
 }
 
 function maskNik(nik) {
-  var digits = String(nik || '').replace(/\D/g, '');
-  if (digits.length <= 8) return digits;
-  return digits.slice(0, 4) + new Array(digits.length - 7).join('•') + digits.slice(-4);
+  return String(nik === null || nik === undefined ? '' : nik).trim();
 }
 
 function formatRupiah(value) {
