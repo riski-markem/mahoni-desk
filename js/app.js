@@ -13,6 +13,8 @@ const uiState = {
   payment: 'CASH',
   category: 'quick',
   consignView: 'list',
+  stockView: 'list',
+  reportView: 'shift',
   searchOpen: false,
   stickCart: false,
   photos: { product: undefined, consign: undefined },
@@ -899,6 +901,30 @@ function setConsignView(view) {
   window.scrollTo(0, 0);
 }
 
+function setStockView(view) {
+  uiState.stockView = view;
+  var form = byId('stockPaneForm');
+  var list = byId('stockPaneList');
+  if (form) form.hidden = view !== 'form';
+  if (list) list.hidden = view !== 'list';
+  document.querySelectorAll('.stock-views .chip').forEach(function (chip) {
+    chip.classList.toggle('is-active', chip.getAttribute('data-view') === view);
+  });
+  window.scrollTo(0, 0);
+}
+
+function setReportView(view) {
+  uiState.reportView = view;
+  ['shift', 'sales', 'debt', 'settings'].forEach(function (name) {
+    var pane = byId('reportPane' + name.charAt(0).toUpperCase() + name.slice(1));
+    if (pane) pane.hidden = name !== view;
+  });
+  document.querySelectorAll('.report-views .chip').forEach(function (chip) {
+    chip.classList.toggle('is-active', chip.getAttribute('data-view') === view);
+  });
+  window.scrollTo(0, 0);
+}
+
 function resetConsignForm() {
   byId('consignForm').reset();
   byId('consignId').value = '';
@@ -1133,6 +1159,7 @@ function resetProductForm() {
 
 function cancelEditProduct() {
   resetProductForm();
+  setStockView('list');
 }
 
 function saveProduct(event) {
@@ -1169,6 +1196,7 @@ function saveProduct(event) {
   commit();
   resetProductForm();
   renderAll();
+  setStockView('list');
   showToast(editingId ? 'Produk diperbarui.' : 'Produk ditambahkan.');
 }
 
@@ -1186,7 +1214,7 @@ function editProduct(id) {
   byId('productFormTitle').textContent = 'Ubah Produk Koperasi';
   byId('productSubmitBtn').textContent = 'Simpan Perubahan';
   byId('productCancelBtn').hidden = false;
-  byId('productForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setStockView('form');
 }
 
 function restockProduct(id) {
