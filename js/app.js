@@ -35,9 +35,66 @@ function safeId(id) {
   return String(id).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
+const MONEY_MAX_DIGITS = 12;
+
+function digitsOnly(value) {
+  return String(value === null || value === undefined ? '' : value).replace(/\D/g, '');
+}
+
+function parseMoney(value) {
+  var digits = digitsOnly(value);
+  return digits === '' ? NaN : parseInt(digits.slice(0, MONEY_MAX_DIGITS), 10);
+}
+
 function toAmount(value) {
-  var number = Math.round(Number(value));
-  return isFinite(number) && number > 0 ? number : 0;
+  if (typeof value === 'number') {
+    var rounded = Math.round(value);
+    return isFinite(rounded) && rounded > 0 ? rounded : 0;
+  }
+  var parsed = parseMoney(value);
+  return isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function groupThousands(digits) {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function setMoney(id, value) {
+  var amount = toAmount(value);
+  byId(id).value = amount > 0 || value === 0 ? groupThousands(String(amount)) : '';
+}
+
+function formatMoneyField(input) {
+  var raw = input.value;
+  var caret = input.selectionStart === null ? raw.length : input.selectionStart;
+  var digitsBefore = digitsOnly(raw.slice(0, caret)).length;
+  var digits = digitsOnly(raw).slice(0, MONEY_MAX_DIGITS).replace(/^0+(?=\d)/, '');
+  var formatted = groupThousands(digits);
+  if (formatted === raw) return;
+  input.value = formatted;
+  var position = 0;
+  var seen = 0;
+  while (position < formatted.length && seen < digitsBefore) {
+    if (formatted.charAt(position) !== '.') seen += 1;
+    position += 1;
+  }
+  try {
+    input.setSelectionRange(position, position);
+  } catch (err) {
+    return;
+  }
+}
+
+function bindMoneyInputs() {
+  document.addEventListener('beforeinput', function (event) {
+    var target = event.target;
+    if (!target || !target.matches || !target.matches('[data-money]')) return;
+    if (event.inputType === 'insertText' && event.data && /\D/.test(event.data)) event.preventDefault();
+  }, true);
+  document.addEventListener('input', function (event) {
+    var target = event.target;
+    if (target && target.matches && target.matches('[data-money]')) formatMoneyField(target);
+  }, true);
 }
 
 var salesCache = { key: '', counts: {} };
@@ -129,6 +186,12 @@ function productCategory(product) {
   return CATEGORY_LABELS[product.category] ? product.category : guessCategory(product.name);
 }
 
+function consignCategory(item) {
+  if (item.category === 'MINUMAN' || item.category === 'MAKANAN') return item.category;
+  var guess = guessCategory(item.itemName);
+  return guess === 'MINUMAN' ? 'MINUMAN' : 'MAKANAN';
+}
+
 function getSalesCounts() {
   var list = getData().transactions;
   var key = list.length + ':' + (list.length ? list[list.length - 1].id : '');
@@ -213,12 +276,12 @@ function openModal(options) {
       wrapper.className = 'field';
       wrapper.style.marginTop = '12px';
       input = document.createElement('input');
-      input.type = 'number';
+      input.type = 'text';
       input.className = 'input';
       input.inputMode = 'numeric';
-      input.min = String(options.input.min);
-      input.max = String(options.input.max);
-      input.value = options.input.value === undefined ? '' : String(options.input.value);
+      input.autocomplete = 'off';
+      input.setAttribute('data-money', '');
+      input.value = options.input.value === undefined ? '' : groupThousands(digitsOnly(options.input.value));
       input.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') {
           event.preventDefault();
@@ -244,9 +307,9 @@ function closeModal(accepted) {
   if (modal.input) {
     result = null;
     if (accepted) {
-      var number = Number(modal.input.value);
+      var number = parseMoney(modal.input.value);
       var limits = modal.options.input;
-      if (modal.input.value === '' || !isFinite(number) || Math.floor(number) !== number || number < limits.min || number > limits.max) {
+      if (!isFinite(number) || number < limits.min || number > limits.max) {
         showToast('Isi angka antara ' + limits.min + ' dan ' + limits.max + '.', true);
         modal.input.focus();
         return;
@@ -492,14 +555,12 @@ function renderCatalog() {
   } else if (uiState.category === 'quick') {
     hint = 'Belum ada menu cepat. Bintangi produk di tab Stok, atau mulai berjualan agar barang terlaris muncul di sini.';
     quickProducts().forEach(function (product) { tiles.push(coopTile(product)); });
-  } else if (uiState.category === 'TITIPAN') {
-    hint = 'Belum ada titipan aktif.';
-    data.consignmentItems.forEach(function (item) {
-      if (isConsignSellable(item)) tiles.push(consignTile(item));
-    });
   } else {
     data.cooperativeProducts.forEach(function (product) {
       if (productCategory(product) === uiState.category) tiles.push(coopTile(product));
+    });
+    data.consignmentItems.forEach(function (item) {
+      if (isConsignSellable(item) && consignCategory(item) === uiState.category) tiles.push(consignTile(item));
     });
   }
 
@@ -629,7 +690,7 @@ function renderQuickCash(total) {
 }
 
 function setQuickCash(amount) {
-  byId('cashReceived').value = String(amount);
+  setMoney('cashReceived', amount);
   calcChange();
 }
 
@@ -749,6 +810,7 @@ function saveConsignment(event) {
   event.preventDefault();
   var depositor = byId('depositorName').value.trim();
   var itemName = byId('consignItemName').value.trim();
+  var category = byId('consignCategory').value === 'MINUMAN' ? 'MINUMAN' : 'MAKANAN';
   var price = toAmount(byId('consignPrice').value);
   var cost = toAmount(byId('consignCost').value);
   var qty = toAmount(byId('consignQty').value);
@@ -766,6 +828,7 @@ function saveConsignment(event) {
     id: generateId('TTP'),
     depositorName: depositor,
     itemName: itemName,
+    category: category,
     price: price,
     costPrice: cost,
     initialQty: qty,
@@ -792,6 +855,10 @@ function consignStatusBadge(item) {
   return '<span class="badge badge-consign">Aktif</span>';
 }
 
+function statCell(label, value) {
+  return '<div class="stat-cell"><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
+}
+
 function consignUnitProfit(item) {
   return typeof item.costPrice === 'number' ? item.price - item.costPrice : null;
 }
@@ -806,30 +873,34 @@ function renderConsignments() {
     return true;
   });
 
-  byId('consignTableBody').innerHTML = rows.length
+  byId('consignList').innerHTML = rows.length
     ? rows.map(function (item) {
         var remaining = consignRemaining(item);
         var unitProfit = consignUnitProfit(item);
+        var photo = safePhoto(item.photo);
+        var thumb = photo
+          ? '<img class="stock-thumb" alt="" src="' + photo + '">'
+          : '<span class="stock-thumb" aria-hidden="true">' + escapeHtml(String(item.itemName).trim().charAt(0).toUpperCase()) + '</span>';
         var actions = isConsignSellable(item)
-          ? '<div class="row-actions">' +
+          ? '<div class="stock-actions">' +
             '<button type="button" class="btn btn-small btn-ghost" onclick="takeRemaining(\'' + safeId(item.id) + '\')">Ambil Sisa</button>' +
             '<button type="button" class="btn btn-small btn-ghost" onclick="carryOver(\'' + safeId(item.id) + '\')">Tinggal</button>' +
             '</div>'
-          : '-';
-        return '<tr>' +
-          '<td>' + escapeHtml(item.depositorName) + '</td>' +
-          '<td><div class="name-cell">' + thumbHtml(item.photo) + '<span>' + escapeHtml(item.itemName) + '</span></div></td>' +
-          '<td class="num">' + formatRupiah(item.price) + '</td>' +
-          '<td class="num">' + (unitProfit === null ? '-' : formatRupiah(item.costPrice)) + '</td>' +
-          '<td class="num">' + (unitProfit === null ? '-' : formatRupiah(unitProfit)) + '</td>' +
-          '<td class="num">' + item.initialQty + '</td>' +
-          '<td class="num">' + item.soldQty + '</td>' +
-          '<td class="num">' + remaining + '</td>' +
-          '<td>' + consignStatusBadge(item) + '</td>' +
-          '<td>' + actions + '</td>' +
-          '</tr>';
+          : '';
+        return '<article class="stock-card">' +
+          '<div class="stock-main">' + thumb +
+          '<div class="stock-info"><span class="stock-name">' + escapeHtml(item.itemName) + '</span>' +
+          '<span class="stock-meta">Penitip: ' + escapeHtml(item.depositorName) + '</span>' +
+          '<span class="stock-meta"><span class="badge badge-muted">' + CATEGORY_LABELS[consignCategory(item)] + '</span>' + consignStatusBadge(item) + '</span></div>' +
+          '<div class="stock-qty"><strong>' + remaining + '</strong><span>Sisa</span></div></div>' +
+          '<dl class="stat-grid">' +
+          statCell('Harga jual', formatRupiah(item.price)) +
+          statCell('Harga setor', unitProfit === null ? '-' : formatRupiah(item.costPrice)) +
+          statCell('Untung/unit', unitProfit === null ? '-' : formatRupiah(unitProfit)) +
+          statCell('Awal / Terjual', item.initialQty + ' / ' + item.soldQty) +
+          '</dl>' + actions + '</article>';
       }).join('')
-    : '<tr><td colspan="10" class="empty">Belum ada data titipan.</td></tr>';
+    : '<div class="empty">Belum ada data titipan.</div>';
 
   var grouped = {};
   data.consignmentItems.forEach(function (item) {
@@ -848,19 +919,21 @@ function renderConsignments() {
   });
 
   var names = Object.keys(grouped).sort();
-  byId('consignSummaryBody').innerHTML = names.length
+  byId('consignSummaryList').innerHTML = names.length
     ? names.map(function (name) {
         var g = grouped[name];
-        return '<tr><td>' + escapeHtml(name) + '</td>' +
-          '<td class="num">' + g.initial + '</td>' +
-          '<td class="num">' + g.sold + '</td>' +
-          '<td class="num">' + formatRupiah(g.value) + '</td>' +
-          '<td class="num">' + formatRupiah(g.payable) + '</td>' +
-          '<td class="num">' + formatRupiah(g.profit) + '</td>' +
-          '<td class="num">' + g.returned + '</td>' +
-          '<td class="num">' + g.carried + '</td></tr>';
+        return '<article class="stock-card">' +
+          '<div class="stock-main"><div class="stock-info"><span class="stock-name">' + escapeHtml(name) + '</span></div></div>' +
+          '<dl class="stat-grid">' +
+          statCell('Awal', g.initial) +
+          statCell('Terjual', g.sold) +
+          statCell('Nilai terjual', formatRupiah(g.value)) +
+          statCell('Hak penitip', formatRupiah(g.payable)) +
+          statCell('Untung koperasi', formatRupiah(g.profit)) +
+          statCell('Diambil / Ditinggal', g.returned + ' / ' + g.carried) +
+          '</dl></article>';
       }).join('')
-    : '<tr><td colspan="8" class="empty">Belum ada rekap.</td></tr>';
+    : '<div class="empty">Belum ada rekap.</div>';
 }
 
 function findConsignment(id) {
@@ -1010,9 +1083,9 @@ function editProduct(id) {
   byId('productId').value = product.id;
   byId('productName').value = product.name;
   byId('productCategory').value = productCategory(product);
-  byId('productPrice').value = product.price;
-  byId('productStock').value = product.stock;
-  byId('productMinStock').value = product.minStock;
+  setMoney('productPrice', product.price);
+  setMoney('productStock', product.stock);
+  setMoney('productMinStock', product.minStock);
   uiState.photos.product = undefined;
   showPhotoPreview('product', safePhoto(product.photo));
   byId('productFormTitle').textContent = 'Ubah Produk Koperasi';
@@ -1598,6 +1671,7 @@ function startCloud() {
 }
 
 function initApp() {
+  bindMoneyInputs();
   byId('reportDate').value = todayDate();
   updateClock();
   setInterval(updateClock, 30000);
