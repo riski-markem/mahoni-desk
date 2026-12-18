@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'kasir-mahoni-space-v3';
+const CACHE_NAME = 'kasir-mahoni-space-v4';
 const NETWORK_TIMEOUT = 4000;
 const SHELL = [
   './',
@@ -9,6 +9,7 @@ const SHELL = [
   'js/firebase-config.js',
   'js/storage.js',
   'js/cloud.js',
+  'js/qrcode.js',
   'js/app.js',
   'manifest.webmanifest',
   'icons/icon-512.png'
