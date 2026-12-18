@@ -12,6 +12,7 @@ const uiState = {
   cart: [],
   payment: 'CASH',
   category: 'quick',
+  consignView: 'list',
   searchOpen: false,
   stickCart: false,
   photos: { product: undefined, consign: undefined },
@@ -807,9 +808,17 @@ function updateConsignProfit() {
   node.classList.toggle('is-negative', profit < 0);
 }
 
+function matchDepositor(name) {
+  var key = name.toLowerCase();
+  var known = getData().consignmentItems.find(function (item) {
+    return item.depositorName.toLowerCase() === key;
+  });
+  return known ? known.depositorName : name;
+}
+
 function saveConsignment(event) {
   event.preventDefault();
-  var depositor = byId('depositorName').value.trim();
+  var depositor = matchDepositor(byId('depositorName').value.trim());
   var itemName = byId('consignItemName').value.trim();
   var category = byId('consignCategory').value === 'MINUMAN' ? 'MINUMAN' : 'MAKANAN';
   var price = toAmount(byId('consignPrice').value);
@@ -852,6 +861,7 @@ function saveConsignment(event) {
     commit();
     resetConsignForm();
     renderAll();
+    setConsignView('list');
     showToast('Titipan ' + itemName + ' diperbarui.');
     return;
   }
@@ -874,7 +884,19 @@ function saveConsignment(event) {
   commit();
   resetConsignForm();
   renderAll();
+  setConsignView('list');
   showToast('Titipan ' + itemName + ' dari ' + depositor + ' disimpan.');
+}
+
+function setConsignView(view) {
+  uiState.consignView = view;
+  byId('consignPaneForm').hidden = view !== 'form';
+  byId('consignPaneList').hidden = view !== 'list';
+  byId('consignPaneSummary').hidden = view !== 'summary';
+  document.querySelectorAll('.consign-views .chip').forEach(function (chip) {
+    chip.classList.toggle('is-active', chip.getAttribute('data-view') === view);
+  });
+  window.scrollTo(0, 0);
 }
 
 function resetConsignForm() {
@@ -889,6 +911,7 @@ function resetConsignForm() {
 
 function cancelEditConsign() {
   resetConsignForm();
+  setConsignView('list');
 }
 
 function editConsignment(id) {
@@ -908,7 +931,7 @@ function editConsignment(id) {
   byId('consignSubmitBtn').textContent = 'Simpan Perubahan';
   byId('consignCancelBtn').hidden = false;
   updateConsignProfit();
-  byId('consignForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setConsignView('form');
 }
 
 function consignStatusBadge(item) {
@@ -965,6 +988,14 @@ function renderConsignments() {
           '</dl>' + actions + '</article>';
       }).join('')
     : '<div class="empty">Belum ada data titipan.</div>';
+
+  var depositors = [];
+  data.consignmentItems.forEach(function (item) {
+    if (depositors.indexOf(item.depositorName) === -1) depositors.push(item.depositorName);
+  });
+  byId('depositorList').innerHTML = depositors.sort().map(function (name) {
+    return '<option value="' + escapeHtml(name) + '"></option>';
+  }).join('');
 
   var grouped = {};
   data.consignmentItems.forEach(function (item) {
