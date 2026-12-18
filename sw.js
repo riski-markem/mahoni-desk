@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'kasir-mahoni-space-v4';
+const CACHE_NAME = 'kasir-mahoni-space-v5';
 const NETWORK_TIMEOUT = 4000;
 const SHELL = [
   './',
