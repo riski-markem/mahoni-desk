@@ -3,7 +3,6 @@
 var STORAGE_KEY = 'mahoniDesk.data.v1';
 var STORAGE_VERSION = 1;
 
-var memoryFallback = null;
 var cachedData = null;
 
 function createEmptyData() {
@@ -25,29 +24,27 @@ function normalizeData(raw) {
   return base;
 }
 
-function readRaw() {
+function readLegacyData() {
   try {
     var text = window.localStorage.getItem(STORAGE_KEY);
-    return text ? JSON.parse(text) : null;
+    return text ? normalizeData(JSON.parse(text)) : null;
   } catch (err) {
-    return memoryFallback ? JSON.parse(memoryFallback) : null;
+    return null;
   }
 }
 
-function writeRaw(data) {
-  var text = JSON.stringify(data);
-  try {
-    window.localStorage.setItem(STORAGE_KEY, text);
-    memoryFallback = null;
-    return true;
-  } catch (err) {
-    memoryFallback = text;
-    return false;
-  }
+function hasLegacyContent(data) {
+  return !!data && ['shifts', 'cooperativeProducts', 'consignmentItems', 'transactions'].some(function (key) {
+    return data[key].length > 0;
+  });
+}
+
+function clearLocalCache() {
+  cachedData = createEmptyData();
 }
 
 function loadData() {
-  cachedData = normalizeData(readRaw());
+  if (!cachedData) clearLocalCache();
   return cachedData;
 }
 
@@ -57,7 +54,7 @@ function getData() {
 
 function saveData(data) {
   cachedData = normalizeData(data || cachedData);
-  return writeRaw(cachedData);
+  return typeof cloud !== 'undefined' ? cloud.push(cachedData) : false;
 }
 
 function updateData(mutator) {
@@ -73,14 +70,12 @@ function pad(value, size) {
   return text;
 }
 
-function generateId(prefix, list) {
-  var highest = 0;
-  var matcher = new RegExp('^' + prefix + '-(\\d+)$');
-  (list || []).forEach(function (item) {
-    var found = matcher.exec(item && item.id);
-    if (found) highest = Math.max(highest, parseInt(found[1], 10));
-  });
-  return prefix + '-' + pad(highest + 1, 3);
+function generateId(prefix) {
+  var d = new Date();
+  var stamp = d.getFullYear() + pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2) + '-' +
+    pad(d.getHours(), 2) + pad(d.getMinutes(), 2) + pad(d.getSeconds(), 2);
+  var tail = Math.floor(Math.random() * 1296).toString(36).toUpperCase();
+  return prefix + '-' + stamp + '-' + pad(tail, 2);
 }
 
 function toLocalISO(date) {
@@ -136,6 +131,10 @@ function importBackupFile(file) {
       reject(new Error('File belum dipilih.'));
       return;
     }
+    if (typeof cloud !== 'undefined' && !cloud.isReady()) {
+      reject(new Error('Data belum tersambung ke server.'));
+      return;
+    }
     var reader = new FileReader();
     reader.onerror = function () { reject(new Error('File tidak bisa dibaca.')); };
     reader.onload = function () {
@@ -174,12 +173,8 @@ function exportCSV(filename, headers, rows) {
 }
 
 function resetAllData() {
-  cachedData = createEmptyData();
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch (err) {
-    memoryFallback = null;
-  }
+  clearLocalCache();
+  if (typeof cloud !== 'undefined') cloud.push(cachedData);
   return cachedData;
 }
 
