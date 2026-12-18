@@ -15,7 +15,7 @@ const uiState = {
   stickCart: false,
   photos: { product: undefined, consign: undefined },
   installPrompt: null,
-  installEligible: false,
+  installed: false,
   modal: null,
   toastTimer: null
 };
@@ -438,13 +438,15 @@ function coopTile(product) {
   var photo = safePhoto(product.photo);
   var classes = 'catalog-item' + (photo ? ' has-photo' : '') + (isLowStock(product) ? ' is-low' : '') + (inCart ? ' is-picked' : '');
   var name = '<span class="catalog-name">' + escapeHtml(product.name) + '</span>';
-  var foot = '<span class="catalog-foot"><span class="catalog-price">' + formatRupiah(product.price) + '</span>' +
-    '<span class="catalog-stock">' + (product.stock < 1 ? 'Habis' : 'Sisa ' + product.stock) + '</span></span>';
+  var price = '<span class="catalog-price">' + formatRupiah(product.price) + '</span>';
+  var stockText = product.stock < 1 ? 'Habis' : 'Sisa ' + product.stock;
+  var foot = '<span class="catalog-foot">' + price + '<span class="catalog-stock">' + stockText + '</span></span>';
   return '<button type="button" class="' + classes + '"' + (disabled ? ' disabled' : '') +
     ' onclick="addToCart(\'COOP\', \'' + safeId(product.id) + '\')">' +
     (inCart ? '<span class="catalog-qty">' + inCart + '</span>' : '') +
     (photo
-      ? '<img class="catalog-photo" alt="" src="' + photo + '"><span class="catalog-info">' + name + foot + '</span>'
+      ? '<span class="catalog-media"><img class="catalog-photo" alt="" src="' + photo + '"><span class="catalog-pill">' + stockText + '</span></span>' +
+        '<span class="catalog-info">' + name + price + '</span>'
       : name + foot) +
     '</button>';
 }
@@ -457,14 +459,15 @@ function consignTile(item) {
   var classes = 'catalog-item' + (photo ? ' has-photo' : '') + (inCart ? ' is-picked' : '');
   var name = '<span class="catalog-name">' + escapeHtml(item.itemName) + '</span>';
   var owner = '<span class="catalog-stock">oleh ' + escapeHtml(item.depositorName) + '</span>';
-  var foot = '<span class="catalog-foot"><span class="catalog-price">' + formatRupiah(item.price) + '</span>' +
-    '<span class="catalog-stock">Sisa ' + remaining + '</span></span>';
+  var price = '<span class="catalog-price">' + formatRupiah(item.price) + '</span>';
+  var foot = '<span class="catalog-foot">' + price + '<span class="catalog-stock">Sisa ' + remaining + '</span></span>';
   return '<button type="button" class="' + classes + '"' + (disabled ? ' disabled' : '') +
     ' title="' + escapeHtml('Titipan ' + item.depositorName) + '"' +
     ' onclick="addToCart(\'CONSIGNMENT\', \'' + safeId(item.id) + '\')">' +
     (inCart ? '<span class="catalog-qty">' + inCart + '</span>' : '') +
     (photo
-      ? '<img class="catalog-photo" alt="" src="' + photo + '"><span class="catalog-info">' + name + foot + '</span>'
+      ? '<span class="catalog-media"><img class="catalog-photo" alt="" src="' + photo + '"><span class="catalog-pill">Sisa ' + remaining + '</span></span>' +
+        '<span class="catalog-info">' + name + price + owner + '</span>'
       : name + owner + foot) +
     '</button>';
 }
@@ -561,6 +564,7 @@ function renderCart() {
 
   byId('cartCount').textContent = String(count);
   byId('cartTotal').textContent = formatRupiah(total);
+  byId('payTotal').textContent = formatRupiah(total);
 
   list.innerHTML = lines.length
     ? lines.map(function (line, index) {
@@ -583,7 +587,30 @@ function renderCart() {
 
   renderQuickCash(total);
   calcChange();
-  byId('checkoutBtn').disabled = !getActiveShift() || lines.length === 0;
+  var blocked = !getActiveShift() || lines.length === 0;
+  byId('payOpenBtn').disabled = blocked;
+  byId('checkoutBtn').disabled = blocked;
+}
+
+function openPayment() {
+  if (!getActiveShift()) {
+    showToast('Buka shift terlebih dahulu.', true);
+    return;
+  }
+  if (!syncCart().length) {
+    showToast('Keranjang masih kosong.', true);
+    return;
+  }
+  resetPaymentFields();
+  selectPayment('CASH');
+  renderCart();
+  byId('paySheet').hidden = false;
+  document.body.classList.add('sheet-open');
+}
+
+function closePaymentSheet() {
+  byId('paySheet').hidden = true;
+  document.body.classList.remove('sheet-open');
 }
 
 function renderQuickCash(total) {
@@ -703,6 +730,7 @@ function checkout() {
   commit();
   uiState.cart = [];
   resetPaymentFields();
+  closePaymentSheet();
   renderAll();
   showToast(method === 'CASH' && trx.changeAmount > 0
     ? trx.id + ' selesai. Kembalian ' + formatRupiah(trx.changeAmount)
@@ -896,21 +924,25 @@ function renderProducts() {
     ? products.map(function (product) {
         var low = isLowStock(product);
         var id = safeId(product.id);
-        return '<tr' + (low ? ' class="is-low"' : '') + '>' +
-          '<td><div class="name-cell">' + thumbHtml(product.photo) + '<span>' + escapeHtml(product.name) +
-          (low ? ' <span class="badge badge-warning">Menipis</span>' : '') + '</span></div></td>' +
-          '<td><span class="badge badge-muted">' + CATEGORY_LABELS[productCategory(product)] + '</span></td>' +
-          '<td class="num">' + formatRupiah(product.price) + '</td>' +
-          '<td class="num">' + product.stock + '</td>' +
-          '<td class="num">' + product.minStock + '</td>' +
-          '<td><div class="row-actions">' +
+        var photo = safePhoto(product.photo);
+        var thumb = photo
+          ? '<img class="stock-thumb" alt="" src="' + photo + '">'
+          : '<span class="stock-thumb" aria-hidden="true">' + escapeHtml(product.name.trim().charAt(0).toUpperCase()) + '</span>';
+        return '<article class="stock-card' + (low ? ' is-low' : '') + '">' +
+          '<div class="stock-main">' + thumb +
+          '<div class="stock-info"><span class="stock-name">' + escapeHtml(product.name) + '</span>' +
+          '<span class="stock-meta"><span class="badge badge-muted">' + CATEGORY_LABELS[productCategory(product)] + '</span>' +
+          (low ? '<span class="badge badge-warning">Menipis</span>' : '') + '</span>' +
+          '<span class="stock-meta"><span class="stock-price">' + formatRupiah(product.price) + '</span><span>Min ' + product.minStock + '</span></span></div>' +
+          '<div class="stock-qty"><strong>' + product.stock + '</strong><span>Stok</span></div></div>' +
+          '<div class="stock-actions">' +
           '<button type="button" class="btn btn-small btn-primary" onclick="restockProduct(\'' + id + '\')">+ Restock</button>' +
           '<button type="button" class="btn btn-small ' + (product.quick ? 'btn-primary' : 'btn-ghost') + '" onclick="toggleQuick(\'' + id + '\')">' + (product.quick ? '★ Cepat' : '☆ Cepat') + '</button>' +
           '<button type="button" class="btn btn-small btn-ghost" onclick="editProduct(\'' + id + '\')">Ubah</button>' +
           '<button type="button" class="btn btn-small btn-ghost" onclick="deleteProduct(\'' + id + '\')">Hapus</button>' +
-          '</div></td></tr>';
+          '</div></article>';
       }).join('')
-    : '<tr><td colspan="6" class="empty">Belum ada produk koperasi.</td></tr>';
+    : '<div class="empty">Belum ada produk koperasi.</div>';
 }
 
 function toggleQuick(id) {
@@ -1406,7 +1438,7 @@ function isIosDevice() {
 function updateInstallButton() {
   var button = byId('installBtn');
   if (!button) return;
-  button.hidden = isStandalone() || !uiState.installEligible;
+  button.hidden = isStandalone() || uiState.installed;
 }
 
 function installApp() {
@@ -1415,12 +1447,12 @@ function installApp() {
     uiState.installPrompt = null;
     promptEvent.prompt();
     promptEvent.userChoice.then(function (choice) {
-      if (choice && choice.outcome === 'accepted') showToast('Mahoni Desk sedang dipasang.');
+      if (choice && choice.outcome === 'accepted') showToast('Kasir Mahoni Space sedang dipasang.');
     });
     return;
   }
   openModal({
-    title: 'Pasang Mahoni Desk',
+    title: 'Pasang Kasir Mahoni Space',
     message: isIosDevice()
       ? 'Ketuk tombol Bagikan di Safari (kotak dengan panah ke atas), lalu pilih "Tambah ke Layar Utama".'
       : 'Buka menu browser (titik tiga), lalu pilih "Instal aplikasi" atau "Tambahkan ke layar utama".',
@@ -1444,15 +1476,14 @@ function registerServiceWorker() {
 window.addEventListener('beforeinstallprompt', function (event) {
   event.preventDefault();
   uiState.installPrompt = event;
-  uiState.installEligible = true;
   updateInstallButton();
 });
 
 window.addEventListener('appinstalled', function () {
   uiState.installPrompt = null;
-  uiState.installEligible = false;
+  uiState.installed = true;
   updateInstallButton();
-  showToast('Mahoni Desk berhasil dipasang.');
+  showToast('Kasir Mahoni Space berhasil dipasang.');
 });
 
 if (window.matchMedia) {
@@ -1467,12 +1498,17 @@ function initApp() {
   setInterval(updateClock, 30000);
   selectPayment('CASH');
   renderAll();
-  uiState.installEligible = uiState.installEligible || isIosDevice();
   updateInstallButton();
   registerServiceWorker();
 
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && uiState.modal) closeModal(false);
+    if (event.key !== 'Escape') return;
+    if (uiState.modal) closeModal(false);
+    else if (!byId('paySheet').hidden) closePaymentSheet();
+  });
+
+  byId('paySheet').addEventListener('click', function (event) {
+    if (event.target === byId('paySheet')) closePaymentSheet();
   });
 
   byId('modalRoot').addEventListener('click', function (event) {
