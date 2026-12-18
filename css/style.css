@@ -1829,3 +1829,12 @@ body.sheet-open .toast.is-visible {
 #consignList .stock-meta {
   max-width: 100%;
 }
+
+.consign-views {
+  margin-bottom: 12px;
+}
+
+.consign-views .chip {
+  flex: 1 1 0;
+  min-height: 40px;
+}
