@@ -127,7 +127,7 @@ function timestampForFilename() {
 
 function exportBackupJSON() {
   var payload = JSON.stringify(getData(), null, 2);
-  triggerDownload('mahoni-desk-backup-' + timestampForFilename() + '.json', payload, 'application/json');
+  triggerDownload('kasir-mahoni-space-backup-' + timestampForFilename() + '.json', payload, 'application/json');
 }
 
 function importBackupFile(file) {
@@ -150,7 +150,7 @@ function importBackupFile(file) {
         return Array.isArray(parsed && parsed[key]);
       });
       if (!hasKnownKey) {
-        reject(new Error('File bukan backup Mahoni Desk.'));
+        reject(new Error('File bukan backup Kasir Mahoni Space.'));
         return;
       }
       saveData(normalizeData(parsed));
