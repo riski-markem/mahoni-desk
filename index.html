@@ -7,9 +7,9 @@
   <meta name="description" content="Aplikasi kasir Mahoni Space: kasir cepat, stok koperasi, titipan, shift, dan laporan.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Mahoni Desk">
+  <meta name="apple-mobile-web-app-title" content="Kasir Mahoni">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Mahoni Desk</title>
+  <title>Kasir Mahoni Space</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/icon-512.png">
   <link rel="apple-touch-icon" href="icons/icon-512.png">
@@ -18,7 +18,7 @@
 <body class="kasir-mode">
   <header class="topbar">
     <div class="topbar-brand">
-      <h1>Mahoni Desk</h1>
+      <h1>Kasir Mahoni Space</h1>
       <span id="clockText" class="topbar-clock"></span>
     </div>
     <div class="topbar-actions">
@@ -63,39 +63,12 @@
             <button type="button" class="btn btn-ghost btn-small" onclick="clearCart()">Kosongkan</button>
           </div>
           <div id="cartList" class="cart-list"></div>
-          <div class="cart-total">
-            <span>Total</span>
-            <strong id="cartTotal">Rp 0</strong>
-          </div>
-
-          <div class="payment-methods" role="group" aria-label="Metode pembayaran">
-            <button type="button" class="pay-btn is-active" data-method="CASH" onclick="selectPayment('CASH')">Cash</button>
-            <button type="button" class="pay-btn" data-method="QR" onclick="selectPayment('QR')">Transfer / QR</button>
-            <button type="button" class="pay-btn" data-method="HUTANG" onclick="selectPayment('HUTANG')">Hutang</button>
-          </div>
-
-          <div id="cashFields" class="pay-fields">
-            <input type="number" id="cashReceived" class="input" inputmode="numeric" min="0" placeholder="Uang diterima" aria-label="Uang diterima" oninput="calcChange()">
-            <div class="quick-cash" id="quickCash"></div>
-          </div>
-
-          <div id="qrFields" class="pay-fields" hidden>
-            <input type="text" id="qrNote" class="input" placeholder="Catatan referensi (opsional)" aria-label="Catatan referensi">
-          </div>
-
-          <div id="debtFields" class="pay-fields" hidden>
-            <div class="pay-fields-row">
-              <input type="text" id="debtorName" class="input" placeholder="Nama pembeli (wajib)" aria-label="Nama pembeli" autocomplete="off">
-              <input type="text" id="debtorNote" class="input" placeholder="Catatan / dept." aria-label="Catatan atau departemen" autocomplete="off">
+          <div class="cart-foot">
+            <div class="cart-total">
+              <span>Total</span>
+              <strong id="cartTotal">Rp 0</strong>
             </div>
-          </div>
-
-          <div class="checkout-row">
-            <div class="change-row" id="changeRow">
-              <span>Kembalian</span>
-              <strong id="cashChange">Rp 0</strong>
-            </div>
-            <button type="button" id="checkoutBtn" class="btn btn-primary" onclick="checkout()">Bayar</button>
+            <button type="button" id="payOpenBtn" class="btn btn-primary" onclick="openPayment()" disabled>Bayar</button>
           </div>
         </aside>
       </div>
@@ -250,21 +223,7 @@
           <h2>Stok Koperasi</h2>
           <span id="lowStockCount" class="count-pill">0 menipis</span>
         </div>
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Produk</th>
-                <th>Kategori</th>
-                <th class="num">Harga</th>
-                <th class="num">Stok</th>
-                <th class="num">Minimum</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="productBody"></tbody>
-          </table>
-        </div>
+        <div id="productBody" class="stock-list"></div>
       </div>
     </section>
 
@@ -390,6 +349,50 @@
     <button type="button" class="tab" data-tab="stok" onclick="switchTab('stok')">Stok</button>
     <button type="button" class="tab" data-tab="laporan" onclick="switchTab('laporan')">Shift &amp; Laporan</button>
   </nav>
+
+  <div id="paySheet" class="sheet-root" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="paySheetTitle">
+      <div class="sheet-head">
+        <h3 id="paySheetTitle">Pembayaran</h3>
+        <button type="button" class="sheet-close" aria-label="Tutup" onclick="closePaymentSheet()">&times;</button>
+      </div>
+
+      <div class="sheet-total">
+        <span>Total tagihan</span>
+        <strong id="payTotal">Rp 0</strong>
+      </div>
+
+      <div class="payment-methods" role="group" aria-label="Metode pembayaran">
+        <button type="button" class="pay-btn is-active" data-method="CASH" onclick="selectPayment('CASH')">Cash</button>
+        <button type="button" class="pay-btn" data-method="QR" onclick="selectPayment('QR')">Transfer / QR</button>
+        <button type="button" class="pay-btn" data-method="HUTANG" onclick="selectPayment('HUTANG')">Hutang</button>
+      </div>
+
+      <div id="cashFields" class="pay-fields">
+        <input type="number" id="cashReceived" class="input" inputmode="numeric" min="0" placeholder="Uang diterima" aria-label="Uang diterima" oninput="calcChange()">
+        <div class="quick-cash" id="quickCash"></div>
+      </div>
+
+      <div id="qrFields" class="pay-fields" hidden>
+        <input type="text" id="qrNote" class="input" placeholder="Catatan referensi (opsional)" aria-label="Catatan referensi">
+      </div>
+
+      <div id="debtFields" class="pay-fields" hidden>
+        <div class="pay-fields-row">
+          <input type="text" id="debtorName" class="input" placeholder="Nama pembeli (wajib)" aria-label="Nama pembeli" autocomplete="off">
+          <input type="text" id="debtorNote" class="input" placeholder="Catatan / dept." aria-label="Catatan atau departemen" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="checkout-row">
+        <div class="change-row" id="changeRow">
+          <span>Kembalian</span>
+          <strong id="cashChange">Rp 0</strong>
+        </div>
+        <button type="button" id="checkoutBtn" class="btn btn-primary" onclick="checkout()">Konfirmasi Bayar</button>
+      </div>
+    </div>
+  </div>
 
   <div id="modalRoot" class="modal-root" hidden>
     <div class="modal">
