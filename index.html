@@ -21,7 +21,6 @@
       <h1>Kasir Mahoni Space</h1>
       <div class="topbar-meta">
         <span id="clockText" class="topbar-clock"></span>
-        <span id="syncState" class="sync-state is-connecting">Menyambung</span>
       </div>
     </div>
     <div class="topbar-actions">
@@ -50,7 +49,6 @@
               <button type="button" class="chip" data-category="MINUMAN" onclick="setCategory('MINUMAN')">Minuman</button>
               <button type="button" class="chip" data-category="MAKANAN" onclick="setCategory('MAKANAN')">Makanan</button>
               <button type="button" class="chip" data-category="ROKOK" onclick="setCategory('ROKOK')">Rokok</button>
-              <button type="button" class="chip" data-category="TITIPAN" onclick="setCategory('TITIPAN')">Titipan</button>
             </div>
             <button type="button" id="searchToggle" class="chip chip-search" onclick="toggleSearch()">Cari</button>
           </div>
@@ -78,28 +76,43 @@
     </section>
 
     <section id="page-titipan" class="page">
-      <div class="card">
-        <h2>Input Barang Titipan</h2>
+      <div class="chip-row consign-views" role="group" aria-label="Bagian titipan">
+        <button type="button" class="chip is-active" data-view="list" onclick="setConsignView('list')">Daftar</button>
+        <button type="button" class="chip" data-view="form" onclick="setConsignView('form')">Input</button>
+        <button type="button" class="chip" data-view="summary" onclick="setConsignView('summary')">Rekap Penitip</button>
+      </div>
+
+      <div id="consignPaneForm" class="card" hidden>
+        <h2 id="consignFormTitle">Input Barang Titipan</h2>
         <form id="consignForm" class="form-grid" onsubmit="saveConsignment(event)">
+          <input type="hidden" id="consignId">
           <label class="field">
             <span>Nama penitip</span>
-            <input type="text" id="depositorName" class="input" required autocomplete="off">
+            <input type="text" id="depositorName" class="input" list="depositorList" required autocomplete="off">
+            <datalist id="depositorList"></datalist>
           </label>
           <label class="field">
             <span>Nama barang</span>
             <input type="text" id="consignItemName" class="input" required autocomplete="off">
           </label>
           <label class="field">
+            <span>Kategori di kasir</span>
+            <select id="consignCategory" class="input">
+              <option value="MINUMAN">Minuman</option>
+              <option value="MAKANAN">Makanan</option>
+            </select>
+          </label>
+          <label class="field">
             <span>Harga jual</span>
-            <input type="number" id="consignPrice" class="input" inputmode="numeric" min="0" required oninput="updateConsignProfit()">
+            <input type="text" id="consignPrice" class="input" inputmode="numeric" autocomplete="off" data-money required oninput="updateConsignProfit()">
           </label>
           <label class="field">
             <span>Harga setor ke penitip</span>
-            <input type="number" id="consignCost" class="input" inputmode="numeric" min="0" required oninput="updateConsignProfit()">
+            <input type="text" id="consignCost" class="input" inputmode="numeric" autocomplete="off" data-money required oninput="updateConsignProfit()">
           </label>
           <label class="field">
             <span>Jumlah awal</span>
-            <input type="number" id="consignQty" class="input" inputmode="numeric" min="1" required>
+            <input type="text" id="consignQty" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <div class="field">
             <span>Untung koperasi / unit</span>
@@ -117,12 +130,13 @@
             </div>
           </div>
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Simpan Titipan</button>
+            <button type="submit" id="consignSubmitBtn" class="btn btn-primary">Simpan Titipan</button>
+            <button type="button" id="consignCancelBtn" class="btn btn-ghost" onclick="cancelEditConsign()" hidden>Batal</button>
           </div>
         </form>
       </div>
 
-      <div class="card">
+      <div id="consignPaneList" class="card">
         <div class="card-head">
           <h2>Daftar Titipan</h2>
           <select id="consignFilter" class="input input-compact" onchange="renderConsignments()">
@@ -131,51 +145,22 @@
             <option value="DONE">Selesai</option>
           </select>
         </div>
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Penitip</th>
-                <th>Barang</th>
-                <th class="num">Harga Jual</th>
-                <th class="num">Harga Setor</th>
-                <th class="num">Untung/Unit</th>
-                <th class="num">Awal</th>
-                <th class="num">Terjual</th>
-                <th class="num">Sisa</th>
-                <th>Status</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="consignTableBody"></tbody>
-          </table>
-        </div>
+        <div id="consignList" class="stock-list"></div>
       </div>
 
-      <div class="card">
+      <div id="consignPaneSummary" class="card" hidden>
         <h2>Rekap per Penitip</h2>
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Penitip</th>
-                <th class="num">Awal</th>
-                <th class="num">Terjual</th>
-                <th class="num">Nilai Terjual</th>
-                <th class="num">Hak Penitip</th>
-                <th class="num">Untung Koperasi</th>
-                <th class="num">Diambil</th>
-                <th class="num">Ditinggal</th>
-              </tr>
-            </thead>
-            <tbody id="consignSummaryBody"></tbody>
-          </table>
-        </div>
+        <div id="consignSummaryList" class="stock-list"></div>
       </div>
     </section>
 
     <section id="page-stok" class="page">
-      <div class="card">
+      <div class="chip-row sub-views stock-views" role="group" aria-label="Bagian stok">
+        <button type="button" class="chip is-active" data-view="list" onclick="setStockView('list')">Stok Koperasi</button>
+        <button type="button" class="chip" data-view="form" onclick="setStockView('form')">Tambah Produk</button>
+      </div>
+
+      <div id="stockPaneForm" class="card" hidden>
         <h2 id="productFormTitle">Tambah Produk Koperasi</h2>
         <form id="productForm" class="form-grid" onsubmit="saveProduct(event)">
           <input type="hidden" id="productId">
@@ -193,15 +178,15 @@
           </label>
           <label class="field">
             <span>Harga jual</span>
-            <input type="number" id="productPrice" class="input" inputmode="numeric" min="0" required>
+            <input type="text" id="productPrice" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <label class="field">
             <span>Stok saat ini</span>
-            <input type="number" id="productStock" class="input" inputmode="numeric" min="0" required>
+            <input type="text" id="productStock" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <label class="field">
             <span>Batas stok minimum</span>
-            <input type="number" id="productMinStock" class="input" inputmode="numeric" min="0" required>
+            <input type="text" id="productMinStock" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <div class="field">
             <span>Foto (opsional)</span>
@@ -221,7 +206,7 @@
         </form>
       </div>
 
-      <div class="card">
+      <div id="stockPaneList" class="card">
         <div class="card-head">
           <h2>Stok Koperasi</h2>
           <span id="lowStockCount" class="count-pill">0 menipis</span>
@@ -231,31 +216,26 @@
     </section>
 
     <section id="page-member" class="page">
-      <div class="card">
-        <h2>Batas Hutang</h2>
-        <div class="form-grid">
-          <label class="field">
-            <span>Batas hutang per member (Rp, 0 = tanpa batas)</span>
-            <input type="number" id="debtLimitInput" class="input" inputmode="numeric" min="0">
-          </label>
-          <div class="form-actions">
-            <button type="button" class="btn btn-primary" onclick="saveDebtLimit()">Simpan Batas</button>
-          </div>
-        </div>
-        <p id="debtLimitInfo" class="form-hint"></p>
+      <div class="chip-row sub-views member-views" role="group" aria-label="Bagian member">
+        <button type="button" class="chip is-active" data-view="list" onclick="setMemberView('list')">Daftar Member</button>
+        <button type="button" class="chip" data-view="form" onclick="setMemberView('form')">Daftar Baru</button>
       </div>
 
-      <div class="card">
+      <div id="memberPaneForm" class="card" hidden>
         <h2 id="memberFormTitle">Daftar Member Baru</h2>
-        <form id="memberForm" class="form-grid" onsubmit="saveMember(event)">
+        <form id="memberForm" class="form-grid" onsubmit="saveMember(event)" autocomplete="off">
           <input type="hidden" id="memberId">
+          <div class="field">
+            <span>No. Member</span>
+            <strong id="memberNoText" class="member-no">MBR-0001</strong>
+          </div>
           <label class="field">
             <span>Nama lengkap</span>
             <input type="text" id="memberName" class="input" required autocomplete="off">
           </label>
           <label class="field">
             <span>NIK (16 digit)</span>
-            <input type="text" id="memberNik" class="input" inputmode="numeric" maxlength="16" pattern="[0-9]{16}" required autocomplete="off">
+            <input type="text" id="memberNik" class="input" inputmode="numeric" maxlength="16" autocomplete="off" required>
           </label>
           <label class="field">
             <span>Yayasan</span>
@@ -263,27 +243,34 @@
             <datalist id="foundationList"></datalist>
           </label>
           <label class="field">
-            <span>Departemen / bagian</span>
+            <span>Bagian / Departemen (opsional)</span>
             <input type="text" id="memberDept" class="input" autocomplete="off">
           </label>
           <label class="field">
-            <span>No. HP / WhatsApp</span>
+            <span>No. HP / WA (opsional)</span>
             <input type="tel" id="memberPhone" class="input" inputmode="tel" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Plafon hutang (kosong = tanpa batas)</span>
+            <input type="text" id="memberLimit" class="input" inputmode="numeric" autocomplete="off" data-money>
+          </label>
+          <label class="field">
+            <span>PIN verifikasi</span>
+            <input type="password" id="memberPinInput" class="input" inputmode="numeric" maxlength="6" placeholder="PIN 4-6 digit (wajib)" autocomplete="new-password">
           </label>
           <label class="field">
             <span>Status</span>
             <select id="memberStatus" class="input">
               <option value="ACTIVE">Aktif</option>
               <option value="INACTIVE">Nonaktif</option>
-              <option value="BLOCKED">Diblokir</option>
             </select>
           </label>
           <label class="field">
-            <span>Catatan</span>
+            <span>Catatan (opsional)</span>
             <input type="text" id="memberNote" class="input" autocomplete="off">
           </label>
           <div class="field">
-            <span>Foto untuk kartu (disarankan)</span>
+            <span>Foto (opsional)</span>
             <div class="photo-row">
               <img id="memberPhotoPreview" class="photo-preview" alt="" hidden>
               <label class="btn btn-ghost btn-small photo-pick">
@@ -295,26 +282,37 @@
           </div>
           <div class="form-actions">
             <button type="submit" id="memberSubmitBtn" class="btn btn-primary">Simpan Member</button>
-            <button type="button" id="memberCancelBtn" class="btn btn-ghost" onclick="resetMemberForm()" hidden>Batal</button>
+            <button type="button" id="memberCancelBtn" class="btn btn-ghost" onclick="cancelEditMember()" hidden>Batal</button>
           </div>
         </form>
       </div>
 
-      <div class="card">
+      <div id="memberPaneList" class="card">
         <div class="card-head">
           <h2>Daftar Member</h2>
           <span id="memberCount" class="count-pill">0 member</span>
         </div>
-        <input type="search" id="memberFilter" class="input" placeholder="Cari nama, nomor, NIK, yayasan" aria-label="Cari member" autocomplete="off" oninput="renderMembers()">
-        <div id="memberList" class="stock-list"></div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-ghost" onclick="printAllMemberCards()">Cetak Semua Kartu Aktif</button>
+        <div class="member-toolbar">
+          <input type="search" id="memberQuery" class="input" placeholder="Cari nama, No. Member, NIK, yayasan" aria-label="Cari member" autocomplete="off" oninput="renderMembers()">
+          <select id="memberFilter" class="input input-compact" aria-label="Filter status" onchange="renderMembers()">
+            <option value="ALL">Semua</option>
+            <option value="ACTIVE">Aktif</option>
+            <option value="INACTIVE">Nonaktif</option>
+          </select>
         </div>
+        <div id="memberList" class="stock-list"></div>
       </div>
     </section>
 
     <section id="page-laporan" class="page">
-      <div class="card">
+      <div class="chip-row sub-views report-views" role="group" aria-label="Bagian laporan">
+        <button type="button" class="chip is-active" data-view="shift" onclick="setReportView('shift')">Shift</button>
+        <button type="button" class="chip" data-view="sales" onclick="setReportView('sales')">Penjualan</button>
+        <button type="button" class="chip" data-view="debt" onclick="setReportView('debt')">Hutang</button>
+        <button type="button" class="chip" data-view="settings" onclick="setReportView('settings')">Akun</button>
+      </div>
+
+      <div id="reportPaneShift" class="card">
         <h2>Kontrol Shift</h2>
 
         <form id="openShiftPanel" class="form-grid" onsubmit="openShift(event)">
@@ -332,7 +330,7 @@
           </label>
           <label class="field">
             <span>Modal awal tunai</span>
-            <input type="number" id="openingCash" class="input" inputmode="numeric" min="0" required>
+            <input type="text" id="openingCash" class="input" inputmode="numeric" autocomplete="off" data-money required>
           </label>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Buka Shift</button>
@@ -345,7 +343,7 @@
           <div class="form-grid">
             <label class="field">
               <span>Uang tunai fisik di laci</span>
-              <input type="number" id="physicalCash" class="input" inputmode="numeric" min="0" oninput="updateCloseDiff()">
+              <input type="text" id="physicalCash" class="input" inputmode="numeric" autocomplete="off" data-money oninput="updateCloseDiff()">
             </label>
             <div class="field">
               <span>Selisih</span>
@@ -358,7 +356,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div id="reportPaneSales" class="card" hidden>
         <div class="card-head">
           <h2>Rekap Penjualan</h2>
           <input type="date" id="reportDate" class="input input-compact" onchange="renderReports()">
@@ -386,38 +384,14 @@
         </div>
       </div>
 
-      <div class="card" id="debtCard">
+      <div id="reportPaneDebt" class="card" hidden>
         <div class="card-head">
-          <h2>Rekap Hutang Member</h2>
-        </div>
-        <div class="form-grid debt-filters">
-          <label class="field">
-            <span>Member</span>
-            <select id="debtMember" class="input" onchange="renderDebts()"></select>
-          </label>
-          <label class="field">
-            <span>Periode</span>
-            <select id="debtPeriod" class="input" onchange="renderDebts()">
-              <option value="ALL">Semua periode</option>
-              <option value="THIS_WEEK">Minggu ini</option>
-              <option value="LAST_WEEK">Minggu lalu</option>
-              <option value="THIS_MONTH">Bulan ini</option>
-              <option value="LAST_MONTH">Bulan lalu</option>
-              <option value="CUSTOM">Pilih tanggal</option>
-            </select>
-          </label>
-          <div id="debtRange" class="pay-fields-row" hidden>
-            <input type="date" id="debtFrom" class="input" aria-label="Dari tanggal" onchange="renderDebts()">
-            <input type="date" id="debtTo" class="input" aria-label="Sampai tanggal" onchange="renderDebts()">
-          </div>
-          <label class="field">
-            <span>Status</span>
-            <select id="debtFilter" class="input" onchange="renderDebts()">
-              <option value="UNPAID">Belum lunas</option>
-              <option value="ALL">Semua</option>
-              <option value="PAID">Lunas</option>
-            </select>
-          </label>
+          <h2>Rekap Hutang Gajian</h2>
+          <select id="debtFilter" class="input input-compact" onchange="renderDebts()">
+            <option value="UNPAID">Belum lunas</option>
+            <option value="ALL">Semua</option>
+            <option value="PAID">Lunas</option>
+          </select>
         </div>
         <div id="debtTotal" class="summary-box"></div>
         <div class="table-wrap">
@@ -436,12 +410,12 @@
           </table>
         </div>
         <div class="btn-row">
-          <button type="button" class="btn btn-primary" onclick="printDebtReport()">Cetak Laporan</button>
           <button type="button" class="btn btn-ghost" onclick="exportDebtCSV()">Ekspor Hutang CSV</button>
           <button type="button" class="btn btn-ghost" onclick="exportConsignmentCSV()">Ekspor Titipan CSV</button>
         </div>
       </div>
 
+      <div id="reportPaneSettings" hidden>
       <div class="card">
         <h2>Akun</h2>
         <div class="info-card">
@@ -462,6 +436,7 @@
         </div>
         <input type="file" id="importFile" accept="application/json,.json" hidden onchange="importBackup(event)">
       </div>
+      </div>
     </section>
   </main>
 
@@ -470,10 +445,8 @@
     <button type="button" class="tab" data-tab="titipan" onclick="switchTab('titipan')">Titipan</button>
     <button type="button" class="tab" data-tab="stok" onclick="switchTab('stok')">Stok</button>
     <button type="button" class="tab" data-tab="member" onclick="switchTab('member')">Member</button>
-    <button type="button" class="tab" data-tab="laporan" onclick="switchTab('laporan')">Laporan</button>
+    <button type="button" class="tab" data-tab="laporan" onclick="switchTab('laporan')">Shift &amp; Laporan</button>
   </nav>
-
-  <div id="printRoot"></div>
 
   <div id="authRoot" class="auth-root">
     <div class="auth-card">
@@ -481,8 +454,8 @@
       <p id="authLoading" class="auth-status">Menghubungkan ke server...</p>
       <form id="loginForm" class="auth-form" onsubmit="submitLogin(event)" hidden>
         <label class="field">
-          <span>Email</span>
-          <input type="email" id="loginEmail" class="input" autocomplete="username" required>
+          <span>Username</span>
+          <input type="text" id="loginEmail" class="input" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         </label>
         <label class="field">
           <span>Kata sandi</span>
@@ -514,7 +487,7 @@
       </div>
 
       <div id="cashFields" class="pay-fields">
-        <input type="number" id="cashReceived" class="input" inputmode="numeric" min="0" placeholder="Uang diterima" aria-label="Uang diterima" oninput="calcChange()">
+        <input type="text" id="cashReceived" class="input" inputmode="numeric" autocomplete="off" data-money placeholder="Uang diterima" aria-label="Uang diterima" oninput="calcChange()">
         <div class="quick-cash" id="quickCash"></div>
       </div>
 
@@ -523,9 +496,21 @@
       </div>
 
       <div id="debtFields" class="pay-fields" hidden>
-        <input type="search" id="memberSearch" class="input" placeholder="Cari member (nama / nomor / NIK)" aria-label="Cari member" autocomplete="off" oninput="renderMemberPicker()">
-        <div id="memberResults" class="member-results"></div>
-        <div id="memberChosen" class="member-chosen" hidden></div>
+        <div id="memberSearchWrap" class="member-search">
+          <input type="text" id="memberSearch" class="input" placeholder="Cari nama / No. Member (wajib)" aria-label="Cari member" autocomplete="off" oninput="searchMembers()">
+          <div id="memberResults" class="member-results"></div>
+        </div>
+        <div id="memberPicked" class="member-picked" hidden>
+          <div class="member-picked-head">
+            <div id="memberPickedInfo" class="member-picked-info"></div>
+            <button type="button" class="btn btn-ghost btn-small" onclick="clearPickedMember()">Ganti</button>
+          </div>
+          <div id="debtPinRow" class="member-pin-row">
+            <input type="password" id="debtPin" class="input" inputmode="numeric" maxlength="6" placeholder="PIN member" aria-label="PIN member" autocomplete="off">
+            <button type="button" class="btn btn-primary" onclick="verifyMemberPin()">Verifikasi</button>
+          </div>
+          <div id="debtVerified" class="member-verified" hidden>PIN terverifikasi</div>
+        </div>
         <input type="text" id="debtorNote" class="input" placeholder="Catatan (opsional)" aria-label="Catatan" autocomplete="off">
       </div>
 
