@@ -2,19 +2,30 @@
 
 const QUICK_CASH_STEPS = [5000, 10000, 20000, 50000, 100000];
 const MAX_QTY = 100000;
+const LOGIN_DOMAIN = 'gmail.com';
 const QUICK_LIMIT = 9;
 const PHOTO_SIZE = 256;
 const PHOTO_QUALITY = 0.75;
+const PIN_MIN = 4;
+const PIN_MAX = 6;
+const PIN_MAX_FAILS = 5;
+const NIK_LENGTH = 16;
 const CATEGORY_LABELS = { MINUMAN: 'Minuman', MAKANAN: 'Makanan', ROKOK: 'Rokok' };
 
 const uiState = {
   cart: [],
   payment: 'CASH',
   category: 'quick',
+  consignView: 'list',
+  stockView: 'list',
+  reportView: 'shift',
+  memberView: 'list',
+  debtMember: null,
+  debtVerified: false,
+  pinFails: 0,
   searchOpen: false,
   stickCart: false,
   photos: { product: undefined, consign: undefined, member: undefined },
-  debtMemberId: '',
   installPrompt: null,
   installed: false,
   modal: null,
@@ -36,9 +47,66 @@ function safeId(id) {
   return String(id).replace(/[^A-Za-z0-9_-]/g, '');
 }
 
+const MONEY_MAX_DIGITS = 12;
+
+function digitsOnly(value) {
+  return String(value === null || value === undefined ? '' : value).replace(/\D/g, '');
+}
+
+function parseMoney(value) {
+  var digits = digitsOnly(value);
+  return digits === '' ? NaN : parseInt(digits.slice(0, MONEY_MAX_DIGITS), 10);
+}
+
 function toAmount(value) {
-  var number = Math.round(Number(value));
-  return isFinite(number) && number > 0 ? number : 0;
+  if (typeof value === 'number') {
+    var rounded = Math.round(value);
+    return isFinite(rounded) && rounded > 0 ? rounded : 0;
+  }
+  var parsed = parseMoney(value);
+  return isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function groupThousands(digits) {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function setMoney(id, value) {
+  var amount = toAmount(value);
+  byId(id).value = amount > 0 || value === 0 ? groupThousands(String(amount)) : '';
+}
+
+function formatMoneyField(input) {
+  var raw = input.value;
+  var caret = input.selectionStart === null ? raw.length : input.selectionStart;
+  var digitsBefore = digitsOnly(raw.slice(0, caret)).length;
+  var digits = digitsOnly(raw).slice(0, MONEY_MAX_DIGITS).replace(/^0+(?=\d)/, '');
+  var formatted = groupThousands(digits);
+  if (formatted === raw) return;
+  input.value = formatted;
+  var position = 0;
+  var seen = 0;
+  while (position < formatted.length && seen < digitsBefore) {
+    if (formatted.charAt(position) !== '.') seen += 1;
+    position += 1;
+  }
+  try {
+    input.setSelectionRange(position, position);
+  } catch (err) {
+    return;
+  }
+}
+
+function bindMoneyInputs() {
+  document.addEventListener('beforeinput', function (event) {
+    var target = event.target;
+    if (!target || !target.matches || !target.matches('[data-money]')) return;
+    if (event.inputType === 'insertText' && event.data && /\D/.test(event.data)) event.preventDefault();
+  }, true);
+  document.addEventListener('input', function (event) {
+    var target = event.target;
+    if (target && target.matches && target.matches('[data-money]')) formatMoneyField(target);
+  }, true);
 }
 
 var salesCache = { key: '', counts: {} };
@@ -130,6 +198,12 @@ function productCategory(product) {
   return CATEGORY_LABELS[product.category] ? product.category : guessCategory(product.name);
 }
 
+function consignCategory(item) {
+  if (item.category === 'MINUMAN' || item.category === 'MAKANAN') return item.category;
+  var guess = guessCategory(item.itemName);
+  return guess === 'MINUMAN' ? 'MINUMAN' : 'MAKANAN';
+}
+
 function getSalesCounts() {
   var list = getData().transactions;
   var key = list.length + ':' + (list.length ? list[list.length - 1].id : '');
@@ -214,12 +288,12 @@ function openModal(options) {
       wrapper.className = 'field';
       wrapper.style.marginTop = '12px';
       input = document.createElement('input');
-      input.type = 'number';
+      input.type = 'text';
       input.className = 'input';
       input.inputMode = 'numeric';
-      input.min = String(options.input.min);
-      input.max = String(options.input.max);
-      input.value = options.input.value === undefined ? '' : String(options.input.value);
+      input.autocomplete = 'off';
+      input.setAttribute('data-money', '');
+      input.value = options.input.value === undefined ? '' : groupThousands(digitsOnly(options.input.value));
       input.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') {
           event.preventDefault();
@@ -245,9 +319,9 @@ function closeModal(accepted) {
   if (modal.input) {
     result = null;
     if (accepted) {
-      var number = Number(modal.input.value);
+      var number = parseMoney(modal.input.value);
       var limits = modal.options.input;
-      if (modal.input.value === '' || !isFinite(number) || Math.floor(number) !== number || number < limits.min || number > limits.max) {
+      if (!isFinite(number) || number < limits.min || number > limits.max) {
         showToast('Isi angka antara ' + limits.min + ' dan ' + limits.max + '.', true);
         modal.input.focus();
         return;
@@ -493,14 +567,12 @@ function renderCatalog() {
   } else if (uiState.category === 'quick') {
     hint = 'Belum ada menu cepat. Bintangi produk di tab Stok, atau mulai berjualan agar barang terlaris muncul di sini.';
     quickProducts().forEach(function (product) { tiles.push(coopTile(product)); });
-  } else if (uiState.category === 'TITIPAN') {
-    hint = 'Belum ada titipan aktif.';
-    data.consignmentItems.forEach(function (item) {
-      if (isConsignSellable(item)) tiles.push(consignTile(item));
-    });
   } else {
     data.cooperativeProducts.forEach(function (product) {
       if (productCategory(product) === uiState.category) tiles.push(coopTile(product));
+    });
+    data.consignmentItems.forEach(function (item) {
+      if (isConsignSellable(item) && consignCategory(item) === uiState.category) tiles.push(consignTile(item));
     });
   }
 
@@ -630,7 +702,7 @@ function renderQuickCash(total) {
 }
 
 function setQuickCash(amount) {
-  byId('cashReceived').value = String(amount);
+  setMoney('cashReceived', amount);
   calcChange();
 }
 
@@ -660,10 +732,14 @@ function calcChange() {
 function resetPaymentFields() {
   byId('cashReceived').value = '';
   byId('qrNote').value = '';
-  byId('memberSearch').value = '';
   byId('debtorNote').value = '';
-  uiState.debtMemberId = '';
-  renderMemberPicker();
+  byId('memberSearch').value = '';
+  byId('memberResults').innerHTML = '';
+  byId('debtPin').value = '';
+  uiState.debtMember = null;
+  uiState.debtVerified = false;
+  uiState.pinFails = 0;
+  renderDebtMember();
 }
 
 function checkout() {
@@ -706,24 +782,28 @@ function checkout() {
   } else if (method === 'QR') {
     trx.paymentNote = byId('qrNote').value.trim();
   } else {
-    var member = findMember(uiState.debtMemberId);
+    var member = findMember(uiState.debtMember);
     if (!member) {
       showToast('Pilih member untuk transaksi hutang.', true);
       byId('memberSearch').focus();
       return;
     }
-    if (member.status !== 'ACTIVE') {
-      showToast('Member ini tidak aktif.', true);
+    if (member.status === 'INACTIVE') {
+      showToast('Member nonaktif tidak bisa berhutang.', true);
       return;
     }
-    var limit = debtLimitValue();
-    var owed = memberOutstanding(member.id);
-    if (limit && owed + total > limit) {
-      showToast('Melebihi batas hutang. Sisa batas ' + formatRupiah(Math.max(limit - owed, 0)) + '.', true);
+    if (!uiState.debtVerified) {
+      showToast('Verifikasi PIN member terlebih dahulu.', true);
+      byId('debtPin').focus();
+      return;
+    }
+    var remainingLimit = memberRemainingLimit(member);
+    if (remainingLimit !== null && total > remainingLimit) {
+      showToast('Melebihi plafon. Sisa plafon ' + formatRupiah(remainingLimit) + '.', true);
       return;
     }
     trx.memberId = member.id;
-    trx.memberCode = memberCode(member);
+    trx.memberNo = member.memberNo;
     trx.debtorName = member.name;
     trx.debtorNote = byId('debtorNote').value.trim();
     trx.debtStatus = 'BELUM_LUNAS';
@@ -760,10 +840,19 @@ function updateConsignProfit() {
   node.classList.toggle('is-negative', profit < 0);
 }
 
+function matchDepositor(name) {
+  var key = name.toLowerCase();
+  var known = getData().consignmentItems.find(function (item) {
+    return item.depositorName.toLowerCase() === key;
+  });
+  return known ? known.depositorName : name;
+}
+
 function saveConsignment(event) {
   event.preventDefault();
-  var depositor = byId('depositorName').value.trim();
+  var depositor = matchDepositor(byId('depositorName').value.trim());
   var itemName = byId('consignItemName').value.trim();
+  var category = byId('consignCategory').value === 'MINUMAN' ? 'MINUMAN' : 'MAKANAN';
   var price = toAmount(byId('consignPrice').value);
   var cost = toAmount(byId('consignCost').value);
   var qty = toAmount(byId('consignQty').value);
@@ -777,10 +866,42 @@ function saveConsignment(event) {
     return;
   }
   var data = getData();
+  var editingId = byId('consignId').value;
+  if (editingId) {
+    var existing = findConsignment(editingId);
+    if (!existing) {
+      resetConsignForm();
+      showToast('Titipan tidak ditemukan.', true);
+      return;
+    }
+    var used = existing.soldQty + existing.returnedQty;
+    if (qty < used) {
+      showToast('Jumlah awal tidak boleh kurang dari ' + used + ' (sudah terjual atau diambil).', true);
+      byId('consignQty').focus();
+      return;
+    }
+    existing.depositorName = depositor;
+    existing.itemName = itemName;
+    existing.category = category;
+    existing.price = price;
+    existing.costPrice = cost;
+    existing.initialQty = qty;
+    if (existing.status === 'CARRIED_OVER') existing.carriedOverQty = consignRemaining(existing);
+    var newPhoto = uiState.photos.consign;
+    if (newPhoto === '') delete existing.photo;
+    else if (newPhoto) existing.photo = newPhoto;
+    commit();
+    resetConsignForm();
+    renderAll();
+    setConsignView('list');
+    showToast('Titipan ' + itemName + ' diperbarui.');
+    return;
+  }
   var created = {
     id: generateId('TTP'),
     depositorName: depositor,
     itemName: itemName,
+    category: category,
     price: price,
     costPrice: cost,
     initialQty: qty,
@@ -793,11 +914,80 @@ function saveConsignment(event) {
   if (uiState.photos.consign) created.photo = uiState.photos.consign;
   data.consignmentItems.push(created);
   commit();
+  resetConsignForm();
+  renderAll();
+  setConsignView('list');
+  showToast('Titipan ' + itemName + ' dari ' + depositor + ' disimpan.');
+}
+
+function setConsignView(view) {
+  uiState.consignView = view;
+  byId('consignPaneForm').hidden = view !== 'form';
+  byId('consignPaneList').hidden = view !== 'list';
+  byId('consignPaneSummary').hidden = view !== 'summary';
+  document.querySelectorAll('.consign-views .chip').forEach(function (chip) {
+    chip.classList.toggle('is-active', chip.getAttribute('data-view') === view);
+  });
+  window.scrollTo(0, 0);
+}
+
+function setStockView(view) {
+  uiState.stockView = view;
+  var form = byId('stockPaneForm');
+  var list = byId('stockPaneList');
+  if (form) form.hidden = view !== 'form';
+  if (list) list.hidden = view !== 'list';
+  document.querySelectorAll('.stock-views .chip').forEach(function (chip) {
+    chip.classList.toggle('is-active', chip.getAttribute('data-view') === view);
+  });
+  window.scrollTo(0, 0);
+}
+
+function setReportView(view) {
+  uiState.reportView = view;
+  ['shift', 'sales', 'debt', 'settings'].forEach(function (name) {
+    var pane = byId('reportPane' + name.charAt(0).toUpperCase() + name.slice(1));
+    if (pane) pane.hidden = name !== view;
+  });
+  document.querySelectorAll('.report-views .chip').forEach(function (chip) {
+    chip.classList.toggle('is-active', chip.getAttribute('data-view') === view);
+  });
+  window.scrollTo(0, 0);
+}
+
+function resetConsignForm() {
   byId('consignForm').reset();
+  byId('consignId').value = '';
+  byId('consignFormTitle').textContent = 'Input Barang Titipan';
+  byId('consignSubmitBtn').textContent = 'Simpan Titipan';
+  byId('consignCancelBtn').hidden = true;
   resetPhotoField('consign');
   updateConsignProfit();
-  renderAll();
-  showToast('Titipan ' + itemName + ' dari ' + depositor + ' disimpan.');
+}
+
+function cancelEditConsign() {
+  resetConsignForm();
+  setConsignView('list');
+}
+
+function editConsignment(id) {
+  var item = findConsignment(id);
+  if (!item) return;
+  byId('consignId').value = item.id;
+  byId('depositorName').value = item.depositorName;
+  byId('consignItemName').value = item.itemName;
+  byId('consignCategory').value = consignCategory(item);
+  setMoney('consignPrice', item.price);
+  if (typeof item.costPrice === 'number') setMoney('consignCost', item.costPrice);
+  else byId('consignCost').value = '';
+  setMoney('consignQty', item.initialQty);
+  uiState.photos.consign = undefined;
+  showPhotoPreview('consign', safePhoto(item.photo));
+  byId('consignFormTitle').textContent = 'Ubah Barang Titipan';
+  byId('consignSubmitBtn').textContent = 'Simpan Perubahan';
+  byId('consignCancelBtn').hidden = false;
+  updateConsignProfit();
+  setConsignView('form');
 }
 
 function consignStatusBadge(item) {
@@ -805,6 +995,10 @@ function consignStatusBadge(item) {
   if (consignRemaining(item) === 0) return '<span class="badge badge-success">Habis terjual</span>';
   if (item.status === 'CARRIED_OVER') return '<span class="badge badge-warning">Ditinggal / lanjut</span>';
   return '<span class="badge badge-consign">Aktif</span>';
+}
+
+function statCell(label, value) {
+  return '<div class="stat-cell"><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
 }
 
 function consignUnitProfit(item) {
@@ -821,30 +1015,43 @@ function renderConsignments() {
     return true;
   });
 
-  byId('consignTableBody').innerHTML = rows.length
+  byId('consignList').innerHTML = rows.length
     ? rows.map(function (item) {
         var remaining = consignRemaining(item);
         var unitProfit = consignUnitProfit(item);
-        var actions = isConsignSellable(item)
-          ? '<div class="row-actions">' +
-            '<button type="button" class="btn btn-small btn-ghost" onclick="takeRemaining(\'' + safeId(item.id) + '\')">Ambil Sisa</button>' +
-            '<button type="button" class="btn btn-small btn-ghost" onclick="carryOver(\'' + safeId(item.id) + '\')">Tinggal</button>' +
-            '</div>'
-          : '-';
-        return '<tr>' +
-          '<td>' + escapeHtml(item.depositorName) + '</td>' +
-          '<td><div class="name-cell">' + thumbHtml(item.photo) + '<span>' + escapeHtml(item.itemName) + '</span></div></td>' +
-          '<td class="num">' + formatRupiah(item.price) + '</td>' +
-          '<td class="num">' + (unitProfit === null ? '-' : formatRupiah(item.costPrice)) + '</td>' +
-          '<td class="num">' + (unitProfit === null ? '-' : formatRupiah(unitProfit)) + '</td>' +
-          '<td class="num">' + item.initialQty + '</td>' +
-          '<td class="num">' + item.soldQty + '</td>' +
-          '<td class="num">' + remaining + '</td>' +
-          '<td>' + consignStatusBadge(item) + '</td>' +
-          '<td>' + actions + '</td>' +
-          '</tr>';
+        var photo = safePhoto(item.photo);
+        var thumb = photo
+          ? '<img class="stock-thumb" alt="" src="' + photo + '">'
+          : '<span class="stock-thumb" aria-hidden="true">' + escapeHtml(String(item.itemName).trim().charAt(0).toUpperCase()) + '</span>';
+        var actions = '<div class="stock-actions">' +
+          '<button type="button" class="btn btn-small btn-ghost" onclick="editConsignment(\'' + safeId(item.id) + '\')">Ubah</button>' +
+          (isConsignSellable(item)
+            ? '<button type="button" class="btn btn-small btn-ghost" onclick="takeRemaining(\'' + safeId(item.id) + '\')">Ambil Sisa</button>' +
+              '<button type="button" class="btn btn-small btn-ghost" onclick="carryOver(\'' + safeId(item.id) + '\')">Tinggal</button>'
+            : '') +
+          '</div>';
+        return '<article class="stock-card">' +
+          '<div class="stock-main">' + thumb +
+          '<div class="stock-info"><span class="stock-name">' + escapeHtml(item.itemName) + '</span>' +
+          '<span class="stock-meta">Penitip: ' + escapeHtml(item.depositorName) + '</span>' +
+          '<span class="stock-meta"><span class="badge badge-muted">' + CATEGORY_LABELS[consignCategory(item)] + '</span>' + consignStatusBadge(item) + '</span></div>' +
+          '<div class="stock-qty"><strong>' + remaining + '</strong><span>Sisa</span></div></div>' +
+          '<dl class="stat-grid">' +
+          statCell('Harga jual', formatRupiah(item.price)) +
+          statCell('Harga setor', unitProfit === null ? '-' : formatRupiah(item.costPrice)) +
+          statCell('Untung/unit', unitProfit === null ? '-' : formatRupiah(unitProfit)) +
+          statCell('Awal / Terjual', item.initialQty + ' / ' + item.soldQty) +
+          '</dl>' + actions + '</article>';
       }).join('')
-    : '<tr><td colspan="10" class="empty">Belum ada data titipan.</td></tr>';
+    : '<div class="empty">Belum ada data titipan.</div>';
+
+  var depositors = [];
+  data.consignmentItems.forEach(function (item) {
+    if (depositors.indexOf(item.depositorName) === -1) depositors.push(item.depositorName);
+  });
+  byId('depositorList').innerHTML = depositors.sort().map(function (name) {
+    return '<option value="' + escapeHtml(name) + '"></option>';
+  }).join('');
 
   var grouped = {};
   data.consignmentItems.forEach(function (item) {
@@ -863,19 +1070,21 @@ function renderConsignments() {
   });
 
   var names = Object.keys(grouped).sort();
-  byId('consignSummaryBody').innerHTML = names.length
+  byId('consignSummaryList').innerHTML = names.length
     ? names.map(function (name) {
         var g = grouped[name];
-        return '<tr><td>' + escapeHtml(name) + '</td>' +
-          '<td class="num">' + g.initial + '</td>' +
-          '<td class="num">' + g.sold + '</td>' +
-          '<td class="num">' + formatRupiah(g.value) + '</td>' +
-          '<td class="num">' + formatRupiah(g.payable) + '</td>' +
-          '<td class="num">' + formatRupiah(g.profit) + '</td>' +
-          '<td class="num">' + g.returned + '</td>' +
-          '<td class="num">' + g.carried + '</td></tr>';
+        return '<article class="stock-card">' +
+          '<div class="stock-main"><div class="stock-info"><span class="stock-name">' + escapeHtml(name) + '</span></div></div>' +
+          '<dl class="stat-grid">' +
+          statCell('Awal', g.initial) +
+          statCell('Terjual', g.sold) +
+          statCell('Nilai terjual', formatRupiah(g.value)) +
+          statCell('Hak penitip', formatRupiah(g.payable)) +
+          statCell('Untung koperasi', formatRupiah(g.profit)) +
+          statCell('Diambil / Ditinggal', g.returned + ' / ' + g.carried) +
+          '</dl></article>';
       }).join('')
-    : '<tr><td colspan="8" class="empty">Belum ada rekap.</td></tr>';
+    : '<div class="empty">Belum ada rekap.</div>';
 }
 
 function findConsignment(id) {
@@ -980,6 +1189,7 @@ function resetProductForm() {
 
 function cancelEditProduct() {
   resetProductForm();
+  setStockView('list');
 }
 
 function saveProduct(event) {
@@ -1016,6 +1226,7 @@ function saveProduct(event) {
   commit();
   resetProductForm();
   renderAll();
+  setStockView('list');
   showToast(editingId ? 'Produk diperbarui.' : 'Produk ditambahkan.');
 }
 
@@ -1025,15 +1236,15 @@ function editProduct(id) {
   byId('productId').value = product.id;
   byId('productName').value = product.name;
   byId('productCategory').value = productCategory(product);
-  byId('productPrice').value = product.price;
-  byId('productStock').value = product.stock;
-  byId('productMinStock').value = product.minStock;
+  setMoney('productPrice', product.price);
+  setMoney('productStock', product.stock);
+  setMoney('productMinStock', product.minStock);
   uiState.photos.product = undefined;
   showPhotoPreview('product', safePhoto(product.photo));
   byId('productFormTitle').textContent = 'Ubah Produk Koperasi';
   byId('productSubmitBtn').textContent = 'Simpan Perubahan';
   byId('productCancelBtn').hidden = false;
-  byId('productForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setStockView('form');
 }
 
 function restockProduct(id) {
@@ -1292,6 +1503,53 @@ function shiftLabelOf(shiftId) {
   return shift ? 'Shift ' + shift.shiftNumber : '-';
 }
 
+function debtorLabel(trx) {
+  return trx.memberNo ? trx.debtorName + ' · ' + trx.memberNo : trx.debtorName;
+}
+
+function debtorSubline(trx) {
+  var parts = [trx.memberNo, trx.debtorNote].filter(Boolean);
+  return parts.length ? '<br><small>' + escapeHtml(parts.join(' · ')) + '</small>' : '';
+}
+
+function renderDebts() {
+  var all = debtTransactions();
+  var filter = byId('debtFilter').value;
+  var rows = all.filter(function (trx) {
+    if (filter === 'UNPAID') return trx.debtStatus !== 'LUNAS';
+    if (filter === 'PAID') return trx.debtStatus === 'LUNAS';
+    return true;
+  });
+
+  var unpaidByName = {};
+  var unpaidTotal = 0;
+  all.forEach(function (trx) {
+    if (trx.debtStatus === 'LUNAS') return;
+    var label = debtorLabel(trx);
+    unpaidByName[label] = (unpaidByName[label] || 0) + trx.totalAmount;
+    unpaidTotal += trx.totalAmount;
+  });
+  var names = Object.keys(unpaidByName).sort();
+  byId('debtTotal').innerHTML = names.length
+    ? names.map(function (name) { return summaryLine(name, formatRupiah(unpaidByName[name])); }).join('') +
+      summaryLine('Total belum lunas', formatRupiah(unpaidTotal), true)
+    : '';
+
+  byId('debtBody').innerHTML = rows.length
+    ? rows.map(function (trx) {
+        var paid = trx.debtStatus === 'LUNAS';
+        return '<tr>' +
+          '<td>' + escapeHtml(trx.debtorName) + debtorSubline(trx) + '</td>' +
+          '<td>' + formatDateTime(trx.timestamp) + '</td>' +
+          '<td>' + shiftLabelOf(trx.shiftId) + '</td>' +
+          '<td class="num">' + formatRupiah(trx.totalAmount) + '</td>' +
+          '<td>' + (paid ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-danger">Belum lunas</span>') + '</td>' +
+          '<td>' + (paid ? formatDateOnly(trx.paidAt) : '<button type="button" class="btn btn-small btn-primary" onclick="markDebtPaid(\'' + safeId(trx.id) + '\')">Tandai Lunas</button>') + '</td>' +
+          '</tr>';
+      }).join('')
+    : '<tr><td colspan="6" class="empty">Tidak ada data hutang.</td></tr>';
+}
+
 function markDebtPaid(id) {
   var trx = getData().transactions.find(function (t) { return t.id === id; });
   if (!trx) return;
@@ -1305,6 +1563,26 @@ function markDebtPaid(id) {
     renderAll();
     showToast('Hutang ' + current.debtorName + ' lunas.');
   });
+}
+
+function exportDebtCSV() {
+  var rows = debtTransactions().map(function (trx) {
+    return [
+      trx.debtorName,
+      trx.memberNo || '',
+      trx.debtorNote || '',
+      formatDateTime(trx.timestamp),
+      shiftLabelOf(trx.shiftId),
+      trx.totalAmount,
+      trx.debtStatus === 'LUNAS' ? 'Lunas' : 'Belum Lunas',
+      trx.paidAt ? formatDateTime(trx.paidAt) : ''
+    ];
+  });
+  if (!rows.length) {
+    showToast('Belum ada data hutang.', true);
+    return;
+  }
+  exportCSV('mahoni-hutang-' + todayDate() + '.csv', ['Nama', 'No. Member', 'Catatan', 'Tanggal', 'Shift', 'Nominal', 'Status', 'Tanggal Lunas'], rows);
 }
 
 function exportConsignmentCSV() {
@@ -1369,6 +1647,361 @@ function confirmResetData() {
   });
 }
 
+function findMember(id) {
+  if (!id) return null;
+  return getData().members.find(function (member) { return member.id === id; }) || null;
+}
+
+function memberUnpaidTotal(memberId) {
+  var total = 0;
+  getData().transactions.forEach(function (trx) {
+    if (trx.paymentMethod === 'HUTANG' && trx.memberId === memberId && trx.debtStatus !== 'LUNAS') {
+      total += trx.totalAmount;
+    }
+  });
+  return total;
+}
+
+function memberRemainingLimit(member) {
+  if (!member || !member.limit) return null;
+  return Math.max(0, member.limit - memberUnpaidTotal(member.id));
+}
+
+function matchFoundation(name) {
+  var key = name.toLowerCase();
+  var known = getData().members.find(function (member) {
+    return String(member.foundation || '').toLowerCase() === key;
+  });
+  return known ? known.foundation : name;
+}
+
+function hashPin(memberId, pin) {
+  if (!window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') {
+    return Promise.reject(new Error('Browser tidak mendukung PIN. Gunakan HTTPS dan browser terbaru.'));
+  }
+  var bytes = new TextEncoder().encode(memberId + ':' + pin);
+  return window.crypto.subtle.digest('SHA-256', bytes).then(function (buffer) {
+    return Array.prototype.map.call(new Uint8Array(buffer), function (byte) {
+      return ('0' + byte.toString(16)).slice(-2);
+    }).join('');
+  });
+}
+
+function setMemberView(view) {
+  uiState.memberView = view;
+  byId('memberPaneList').hidden = view !== 'list';
+  byId('memberPaneForm').hidden = view !== 'form';
+  document.querySelectorAll('.member-views .chip').forEach(function (chip) {
+    chip.classList.toggle('is-active', chip.getAttribute('data-view') === view);
+  });
+  window.scrollTo(0, 0);
+}
+
+function resetMemberForm() {
+  byId('memberForm').reset();
+  byId('memberId').value = '';
+  byId('memberNoText').textContent = nextMemberNumber(getData().members);
+  byId('memberFormTitle').textContent = 'Daftar Member Baru';
+  byId('memberSubmitBtn').textContent = 'Simpan Member';
+  byId('memberCancelBtn').hidden = true;
+  byId('memberPinInput').placeholder = 'PIN ' + PIN_MIN + '-' + PIN_MAX + ' digit (wajib)';
+  resetPhotoField('member');
+}
+
+function cancelEditMember() {
+  resetMemberForm();
+  setMemberView('list');
+}
+
+function saveMember(event) {
+  event.preventDefault();
+  var data = getData();
+  var editingId = byId('memberId').value;
+  var name = byId('memberName').value.trim().replace(/\s+/g, ' ');
+  var nik = digitsOnly(byId('memberNik').value);
+  var foundation = byId('memberFoundation').value.trim().replace(/\s+/g, ' ');
+  var pin = digitsOnly(byId('memberPinInput').value);
+
+  if (!name) {
+    showToast('Nama member wajib diisi.', true);
+    byId('memberName').focus();
+    return;
+  }
+  if (nik.length !== NIK_LENGTH) {
+    showToast('NIK harus ' + NIK_LENGTH + ' digit angka.', true);
+    byId('memberNik').focus();
+    return;
+  }
+  if (data.members.some(function (member) { return member.nik === nik && member.id !== editingId; })) {
+    showToast('NIK sudah terdaftar sebagai member lain.', true);
+    byId('memberNik').focus();
+    return;
+  }
+  if (!foundation) {
+    showToast('Yayasan wajib diisi.', true);
+    byId('memberFoundation').focus();
+    return;
+  }
+  if ((!editingId || pin) && (pin.length < PIN_MIN || pin.length > PIN_MAX)) {
+    showToast('PIN harus ' + PIN_MIN + '-' + PIN_MAX + ' digit angka.', true);
+    byId('memberPinInput').focus();
+    return;
+  }
+
+  var fields = {
+    name: name,
+    nik: nik,
+    foundation: matchFoundation(foundation),
+    department: byId('memberDept').value.trim(),
+    phone: byId('memberPhone').value.trim(),
+    limit: toAmount(byId('memberLimit').value),
+    status: byId('memberStatus').value === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+    note: byId('memberNote').value.trim()
+  };
+  var photo = uiState.photos.member;
+  var target = editingId ? findMember(editingId) : null;
+  if (editingId && !target) {
+    showToast('Member tidak ditemukan.', true);
+    return;
+  }
+  var memberId = target ? target.id : generateId('MBR');
+
+  var finish = function (pinHash) {
+    var current = editingId ? findMember(editingId) : null;
+    if (current) {
+      Object.assign(current, fields);
+      if (pinHash) current.pinHash = pinHash;
+      if (photo === '') delete current.photo;
+      else if (photo) current.photo = photo;
+    } else {
+      var created = Object.assign({
+        id: memberId,
+        memberNo: nextMemberNumber(getData().members),
+        createdAt: toLocalISO(),
+        pinHash: pinHash
+      }, fields);
+      if (photo) created.photo = photo;
+      getData().members.push(created);
+    }
+    commit();
+    resetMemberForm();
+    renderAll();
+    setMemberView('list');
+    showToast(editingId ? 'Member diperbarui.' : 'Member terdaftar.');
+  };
+
+  if (pin) {
+    hashPin(memberId, pin).then(finish).catch(function (err) {
+      showToast(err.message, true);
+    });
+  } else {
+    finish('');
+  }
+}
+
+function editMember(id) {
+  var member = findMember(id);
+  if (!member) return;
+  byId('memberId').value = member.id;
+  byId('memberNoText').textContent = member.memberNo;
+  byId('memberName').value = member.name;
+  byId('memberNik').value = member.nik;
+  byId('memberFoundation').value = member.foundation;
+  byId('memberDept').value = member.department || '';
+  byId('memberPhone').value = member.phone || '';
+  setMoney('memberLimit', member.limit || 0);
+  byId('memberStatus').value = member.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+  byId('memberNote').value = member.note || '';
+  byId('memberPinInput').value = '';
+  byId('memberPinInput').placeholder = 'Kosongkan bila PIN tidak diubah';
+  uiState.photos.member = undefined;
+  showPhotoPreview('member', safePhoto(member.photo));
+  byId('memberFormTitle').textContent = 'Ubah Data Member';
+  byId('memberSubmitBtn').textContent = 'Simpan Perubahan';
+  byId('memberCancelBtn').hidden = false;
+  setMemberView('form');
+}
+
+function toggleMemberStatus(id) {
+  var member = findMember(id);
+  if (!member) return;
+  var activate = member.status === 'INACTIVE';
+  confirmAction(
+    activate ? 'Aktifkan member' : 'Nonaktifkan member',
+    member.name + ' (' + member.memberNo + ')' + (activate ? ' bisa berhutang kembali.' : ' tidak bisa berhutang sampai diaktifkan lagi.'),
+    activate ? 'Aktifkan' : 'Nonaktifkan',
+    !activate
+  ).then(function (ok) {
+    if (!ok) return;
+    var current = findMember(id);
+    if (!current) return;
+    current.status = activate ? 'ACTIVE' : 'INACTIVE';
+    commit();
+    renderAll();
+    showToast(activate ? 'Member diaktifkan.' : 'Member dinonaktifkan.');
+  });
+}
+
+function memberStatusBadge(member) {
+  return member.status === 'INACTIVE'
+    ? '<span class="badge badge-muted">Nonaktif</span>'
+    : '<span class="badge badge-success">Aktif</span>';
+}
+
+function renderMembers() {
+  var data = getData();
+  var filter = byId('memberFilter').value;
+  var query = byId('memberQuery').value.trim().toLowerCase();
+
+  var rows = data.members.slice().sort(function (a, b) {
+    return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+  }).filter(function (member) {
+    if (filter === 'ACTIVE' && member.status === 'INACTIVE') return false;
+    if (filter === 'INACTIVE' && member.status !== 'INACTIVE') return false;
+    if (!query) return true;
+    return [member.name, member.memberNo, member.nik, member.foundation, member.department]
+      .join(' ').toLowerCase().indexOf(query) !== -1;
+  });
+
+  byId('memberCount').textContent = data.members.length + ' member';
+  byId('memberList').innerHTML = rows.length
+    ? rows.map(function (member) {
+        var id = safeId(member.id);
+        var photo = safePhoto(member.photo);
+        var thumb = photo
+          ? '<img class="stock-thumb" alt="" src="' + photo + '">'
+          : '<span class="stock-thumb" aria-hidden="true">' + escapeHtml(member.name.trim().charAt(0).toUpperCase()) + '</span>';
+        var unpaid = memberUnpaidTotal(member.id);
+        var remaining = memberRemainingLimit(member);
+        var inactive = member.status === 'INACTIVE';
+        return '<article class="stock-card' + (inactive ? ' is-inactive' : '') + '">' +
+          '<div class="stock-main">' + thumb +
+          '<div class="stock-info"><span class="stock-name">' + escapeHtml(member.name) + '</span>' +
+          '<span class="stock-meta"><span class="badge badge-muted">' + escapeHtml(member.memberNo) + '</span>' + memberStatusBadge(member) + '</span>' +
+          '<span class="stock-meta">' + escapeHtml(member.foundation) + (member.department ? ' · ' + escapeHtml(member.department) : '') + '</span></div></div>' +
+          '<dl class="stat-grid">' +
+          statCell('NIK', maskNik(member.nik)) +
+          statCell('Plafon', member.limit ? formatRupiah(member.limit) : 'Tanpa batas') +
+          statCell('Hutang belum lunas', formatRupiah(unpaid)) +
+          statCell('Sisa plafon', remaining === null ? '-' : formatRupiah(remaining)) +
+          '</dl>' +
+          '<div class="stock-actions">' +
+          '<button type="button" class="btn btn-small btn-ghost" onclick="editMember(\'' + id + '\')">Ubah</button>' +
+          '<button type="button" class="btn btn-small btn-ghost" onclick="toggleMemberStatus(\'' + id + '\')">' + (inactive ? 'Aktifkan' : 'Nonaktifkan') + '</button>' +
+          '</div></article>';
+      }).join('')
+    : '<div class="empty">' + (data.members.length ? 'Tidak ada member yang cocok.' : 'Belum ada member terdaftar.') + '</div>';
+
+  var foundations = [];
+  data.members.forEach(function (member) {
+    if (member.foundation && foundations.indexOf(member.foundation) === -1) foundations.push(member.foundation);
+  });
+  byId('foundationList').innerHTML = foundations.sort().map(function (name) {
+    return '<option value="' + escapeHtml(name) + '"></option>';
+  }).join('');
+
+  if (!byId('memberId').value) byId('memberNoText').textContent = nextMemberNumber(data.members);
+}
+
+function searchMembers() {
+  var query = byId('memberSearch').value.trim().toLowerCase();
+  var box = byId('memberResults');
+  if (!query) {
+    box.innerHTML = '';
+    return;
+  }
+  var matches = getData().members.filter(function (member) {
+    return [member.name, member.memberNo].join(' ').toLowerCase().indexOf(query) !== -1;
+  }).sort(function (a, b) {
+    return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+  }).slice(0, 6);
+  box.innerHTML = matches.length
+    ? matches.map(function (member) {
+        var inactive = member.status === 'INACTIVE';
+        return '<button type="button" class="member-option"' + (inactive ? ' disabled' : '') + ' onclick="pickMember(\'' + safeId(member.id) + '\')">' +
+          '<strong>' + escapeHtml(member.name) + '</strong>' +
+          '<span>' + escapeHtml(member.memberNo) + ' · ' + escapeHtml(member.foundation) + (inactive ? ' · Nonaktif' : '') + '</span></button>';
+      }).join('')
+    : '<div class="empty">Member tidak ditemukan. Daftarkan dulu di menu Member.</div>';
+}
+
+function pickMember(id) {
+  var member = findMember(id);
+  if (!member || member.status === 'INACTIVE') return;
+  uiState.debtMember = member.id;
+  uiState.debtVerified = false;
+  uiState.pinFails = 0;
+  byId('memberSearch').value = '';
+  byId('memberResults').innerHTML = '';
+  byId('debtPin').value = '';
+  renderDebtMember();
+  byId('debtPin').focus();
+}
+
+function clearPickedMember() {
+  uiState.debtMember = null;
+  uiState.debtVerified = false;
+  uiState.pinFails = 0;
+  byId('debtPin').value = '';
+  renderDebtMember();
+  byId('memberSearch').focus();
+}
+
+function renderDebtMember() {
+  var member = findMember(uiState.debtMember);
+  byId('memberSearchWrap').hidden = !!member;
+  byId('memberPicked').hidden = !member;
+  if (!member) {
+    byId('memberPickedInfo').innerHTML = '';
+    return;
+  }
+  var remaining = memberRemainingLimit(member);
+  byId('memberPickedInfo').innerHTML =
+    '<strong>' + escapeHtml(member.name) + '</strong>' +
+    '<span>' + escapeHtml(member.memberNo) + ' · ' + escapeHtml(member.foundation) + '</span>' +
+    '<span>Sisa plafon: ' + (remaining === null ? 'Tanpa batas' : formatRupiah(remaining)) + '</span>';
+  byId('debtPinRow').hidden = uiState.debtVerified;
+  byId('debtVerified').hidden = !uiState.debtVerified;
+}
+
+function verifyMemberPin() {
+  var member = findMember(uiState.debtMember);
+  if (!member) {
+    showToast('Pilih member terlebih dahulu.', true);
+    return;
+  }
+  var pin = digitsOnly(byId('debtPin').value);
+  if (pin.length < PIN_MIN) {
+    showToast('Masukkan PIN member.', true);
+    byId('debtPin').focus();
+    return;
+  }
+  if (!member.pinHash) {
+    showToast('Member belum punya PIN. Atur PIN lewat menu Member.', true);
+    return;
+  }
+  hashPin(member.id, pin).then(function (hash) {
+    if (hash === member.pinHash) {
+      uiState.debtVerified = true;
+      uiState.pinFails = 0;
+      byId('debtPin').value = '';
+      renderDebtMember();
+      return;
+    }
+    uiState.pinFails += 1;
+    byId('debtPin').value = '';
+    if (uiState.pinFails >= PIN_MAX_FAILS) {
+      clearPickedMember();
+      showToast('PIN salah ' + PIN_MAX_FAILS + ' kali. Pilih member ulang.', true);
+      return;
+    }
+    showToast('PIN salah.', true);
+    byId('debtPin').focus();
+  }).catch(function (err) {
+    showToast(err.message, true);
+  });
+}
+
 function renderAll() {
   renderShiftState();
   renderLowStock();
@@ -1377,10 +2010,9 @@ function renderAll() {
   renderConsignments();
   renderProducts();
   renderShiftPanel();
-  renderMembers();
-  renderMemberPicker();
   renderReports();
   renderDebts();
+  renderMembers();
 }
 
 function isStandalone() {
@@ -1462,12 +2094,6 @@ function showAuth(mode, message) {
   if (mode === 'login') byId('loginEmail').focus();
 }
 
-function renderSyncState(state) {
-  var node = byId('syncState');
-  node.className = 'sync-state is-' + state;
-  node.textContent = state === 'online' ? 'Tersinkron' : state === 'offline' ? 'Offline' : state === 'error' ? 'Gagal sinkron' : 'Menyambung';
-}
-
 function authErrorText(err) {
   var code = err && err.code;
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-email') {
@@ -1479,12 +2105,23 @@ function authErrorText(err) {
   return 'Gagal masuk. Coba lagi.';
 }
 
+function loginIdentity(value) {
+  var name = String(value || '').trim().toLowerCase();
+  return name.indexOf('@') === -1 ? name + '@' + LOGIN_DOMAIN : name;
+}
+
+function displayAccount(email) {
+  var suffix = '@' + LOGIN_DOMAIN;
+  var text = String(email || '');
+  return text.slice(-suffix.length) === suffix ? text.slice(0, -suffix.length) : text || '-';
+}
+
 function submitLogin(event) {
   event.preventDefault();
   var button = byId('loginBtn');
   button.disabled = true;
   byId('authMessage').textContent = '';
-  cloud.signIn(byId('loginEmail').value.trim(), byId('loginPassword').value).then(function () {
+  cloud.signIn(loginIdentity(byId('loginEmail').value), byId('loginPassword').value).then(function () {
     byId('loginPassword').value = '';
     showAuth('loading');
   }).catch(function (err) {
@@ -1519,17 +2156,15 @@ function offerLegacyUpload(cloudEmpty) {
 
 function startCloud() {
   showAuth('loading');
-  renderSyncState('connecting');
   var started = cloud.start(FIREBASE_CONFIG, {
     onSignedIn: function (user) {
-      byId('accountEmail').textContent = user.email || '-';
+      byId('accountEmail').textContent = displayAccount(user.email);
       showAuth('loading');
     },
     onSignedOut: function () {
       uiState.cart = [];
       closePaymentSheet();
       byId('accountEmail').textContent = '-';
-      renderSyncState('connecting');
       renderAll();
       showAuth('login');
     },
@@ -1542,7 +2177,7 @@ function startCloud() {
     onChange: function () {
       if (cloud.isReady()) renderAll();
     },
-    onStatus: renderSyncState,
+    onStatus: function () {},
     onError: function (err) {
       var denied = !!err && (err.code === 'PERMISSION_DENIED' || /permission_denied/i.test(String(err.message)));
       if (!cloud.isReady()) {
@@ -1551,572 +2186,14 @@ function startCloud() {
           : 'Gagal memuat data. Periksa koneksi internet.');
         return;
       }
-      renderSyncState('error');
       showToast(denied ? 'Akses ditolak oleh database.' : 'Perubahan belum tersimpan ke server.', true);
     }
   });
   if (!started) showAuth('error', 'Layanan data tidak dapat dimuat. Periksa koneksi internet.');
 }
 
-const MEMBER_STATUS = { ACTIVE: 'Aktif', INACTIVE: 'Nonaktif', BLOCKED: 'Diblokir' };
-const MEMBER_STATUS_BADGE = { ACTIVE: 'badge-success', INACTIVE: 'badge-muted', BLOCKED: 'badge-danger' };
-const PERIOD_LABELS = {
-  ALL: 'Semua periode',
-  THIS_WEEK: 'Minggu ini',
-  LAST_WEEK: 'Minggu lalu',
-  THIS_MONTH: 'Bulan ini',
-  LAST_MONTH: 'Bulan lalu'
-};
-
-function findMember(id) {
-  return getData().members.find(function (member) {
-    return member.id === id;
-  }) || null;
-}
-
-function memberCode(member) {
-  return 'MBR-' + pad(member.memberNo || 0, 4);
-}
-
-function nextMemberNo() {
-  return getData().members.reduce(function (max, member) {
-    return Math.max(max, member.memberNo || 0);
-  }, 0) + 1;
-}
-
-function maskNik(nik) {
-  var text = String(nik || '');
-  return text.length > 4 ? new Array(text.length - 3).join('*') + text.slice(-4) : text;
-}
-
-function memberInitial(member) {
-  return escapeHtml(String(member.name || '?').trim().charAt(0).toUpperCase());
-}
-
-function memberThumb(member) {
-  var photo = safePhoto(member.photo);
-  return photo
-    ? '<img class="stock-thumb" alt="" src="' + photo + '">'
-    : '<span class="stock-thumb" aria-hidden="true">' + memberInitial(member) + '</span>';
-}
-
-function memberMatches(member, query) {
-  return [member.name, memberCode(member), member.nik, member.foundation, member.department].some(function (field) {
-    return String(field || '').toLowerCase().indexOf(query) !== -1;
-  });
-}
-
-function debtLimitValue() {
-  var setting = getData().settings.find(function (item) {
-    return item.id === 'main';
-  });
-  return setting && setting.debtLimit > 0 ? setting.debtLimit : 0;
-}
-
-function memberOutstanding(memberId) {
-  return getData().transactions.reduce(function (sum, trx) {
-    return trx.paymentMethod === 'HUTANG' && trx.memberId === memberId && trx.debtStatus !== 'LUNAS'
-      ? sum + trx.totalAmount
-      : sum;
-  }, 0);
-}
-
-function saveDebtLimit() {
-  var value = toAmount(byId('debtLimitInput').value);
-  var data = getData();
-  var setting = data.settings.find(function (item) {
-    return item.id === 'main';
-  });
-  if (setting) setting.debtLimit = value;
-  else data.settings.push({ id: 'main', debtLimit: value });
-  commit();
-  renderAll();
-  showToast(value ? 'Batas hutang ' + formatRupiah(value) + ' per member disimpan.' : 'Batas hutang dimatikan.');
-}
-
-function resetMemberForm() {
-  byId('memberForm').reset();
-  byId('memberId').value = '';
-  byId('memberFormTitle').textContent = 'Daftar Member Baru';
-  byId('memberSubmitBtn').textContent = 'Simpan Member';
-  byId('memberCancelBtn').hidden = true;
-  resetPhotoField('member');
-}
-
-function saveMember(event) {
-  event.preventDefault();
-  var name = byId('memberName').value.trim();
-  var nik = byId('memberNik').value.replace(/\D/g, '');
-  var foundation = byId('memberFoundation').value.trim();
-  if (!name) {
-    showToast('Nama member wajib diisi.', true);
-    return;
-  }
-  if (nik.length !== 16) {
-    showToast('NIK harus 16 digit angka.', true);
-    byId('memberNik').focus();
-    return;
-  }
-  if (!foundation) {
-    showToast('Yayasan wajib diisi.', true);
-    return;
-  }
-
-  var data = getData();
-  var editingId = byId('memberId').value;
-  var duplicate = data.members.find(function (member) {
-    return member.nik === nik && member.id !== editingId;
-  });
-  if (duplicate) {
-    showToast('NIK sudah terdaftar atas nama ' + duplicate.name + '.', true);
-    return;
-  }
-
-  var fields = {
-    name: name,
-    nik: nik,
-    foundation: foundation,
-    department: byId('memberDept').value.trim(),
-    phone: byId('memberPhone').value.trim(),
-    status: byId('memberStatus').value,
-    note: byId('memberNote').value.trim()
-  };
-  var photo = uiState.photos.member;
-
-  if (editingId) {
-    var existing = findMember(editingId);
-    if (existing) {
-      Object.assign(existing, fields);
-      if (photo === '') delete existing.photo;
-      else if (photo) existing.photo = photo;
-    }
-  } else {
-    var created = Object.assign({ id: generateId('MBR'), memberNo: nextMemberNo(), joinedAt: toLocalISO() }, fields);
-    if (photo) created.photo = photo;
-    data.members.push(created);
-  }
-
-  commit();
-  resetMemberForm();
-  renderAll();
-  showToast(editingId ? 'Data member diperbarui.' : 'Member terdaftar.');
-}
-
-function editMember(id) {
-  var member = findMember(id);
-  if (!member) return;
-  byId('memberId').value = member.id;
-  byId('memberName').value = member.name;
-  byId('memberNik').value = member.nik;
-  byId('memberFoundation').value = member.foundation;
-  byId('memberDept').value = member.department || '';
-  byId('memberPhone').value = member.phone || '';
-  byId('memberStatus').value = member.status;
-  byId('memberNote').value = member.note || '';
-  uiState.photos.member = undefined;
-  showPhotoPreview('member', safePhoto(member.photo));
-  byId('memberFormTitle').textContent = 'Ubah Data Member';
-  byId('memberSubmitBtn').textContent = 'Simpan Perubahan';
-  byId('memberCancelBtn').hidden = false;
-  byId('memberForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
-}
-
-function deleteMember(id) {
-  var member = findMember(id);
-  if (!member) return;
-  var used = getData().transactions.some(function (trx) {
-    return trx.memberId === id;
-  });
-  if (used) {
-    showToast('Member punya riwayat hutang. Ubah statusnya menjadi Nonaktif.', true);
-    return;
-  }
-  confirmAction('Hapus member', 'Hapus ' + member.name + ' dari daftar member?', 'Hapus', true).then(function (ok) {
-    if (!ok) return;
-    var data = getData();
-    data.members = data.members.filter(function (item) {
-      return item.id !== id;
-    });
-    commit();
-    if (byId('memberId').value === id) resetMemberForm();
-    renderAll();
-    showToast('Member dihapus.');
-  });
-}
-
-function markMemberDebtsPaid(id) {
-  var member = findMember(id);
-  if (!member) return;
-  var owed = memberOutstanding(id);
-  if (!owed) {
-    showToast('Tidak ada hutang yang belum lunas.', true);
-    return;
-  }
-  confirmAction('Lunasi semua hutang', member.name + '\nTotal ' + formatRupiah(owed) + ' akan ditandai lunas.', 'Lunasi Semua').then(function (ok) {
-    if (!ok) return;
-    var now = toLocalISO();
-    getData().transactions.forEach(function (trx) {
-      if (trx.paymentMethod === 'HUTANG' && trx.memberId === id && trx.debtStatus !== 'LUNAS') {
-        trx.debtStatus = 'LUNAS';
-        trx.paidAt = now;
-      }
-    });
-    commit();
-    renderAll();
-    showToast('Hutang ' + member.name + ' lunas.');
-  });
-}
-
-function showMemberHistory(id) {
-  switchTab('laporan');
-  byId('debtMember').value = id;
-  byId('debtFilter').value = 'ALL';
-  byId('debtPeriod').value = 'ALL';
-  renderDebts();
-  byId('debtCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function renderMembers() {
-  var limit = debtLimitValue();
-  var limitInput = byId('debtLimitInput');
-  if (document.activeElement !== limitInput) limitInput.value = limit || '';
-  byId('debtLimitInfo').textContent = limit
-    ? 'Batas aktif: ' + formatRupiah(limit) + ' per member.'
-    : 'Batas belum diatur (tanpa batas).';
-
-  var all = getData().members;
-  var foundations = {};
-  all.forEach(function (member) {
-    if (member.foundation) foundations[member.foundation] = true;
-  });
-  byId('foundationList').innerHTML = Object.keys(foundations).sort().map(function (name) {
-    return '<option value="' + escapeHtml(name) + '"></option>';
-  }).join('');
-
-  byId('memberCount').textContent = all.length + ' member';
-  var query = byId('memberFilter').value.trim().toLowerCase();
-  var members = all.filter(function (member) {
-    return !query || memberMatches(member, query);
-  }).sort(function (a, b) {
-    return (a.memberNo || 0) - (b.memberNo || 0);
-  });
-
-  byId('memberList').innerHTML = members.length
-    ? members.map(function (member) {
-        var id = safeId(member.id);
-        var owed = memberOutstanding(member.id);
-        return '<article class="stock-card">' +
-          '<div class="stock-main">' + memberThumb(member) +
-          '<div class="stock-info"><span class="stock-name">' + escapeHtml(member.name) + '</span>' +
-          '<span class="stock-meta"><span class="badge badge-muted">' + memberCode(member) + '</span>' +
-          '<span class="badge ' + (MEMBER_STATUS_BADGE[member.status] || 'badge-muted') + '">' + (MEMBER_STATUS[member.status] || member.status) + '</span></span>' +
-          '<span class="stock-meta">' + escapeHtml(member.foundation) + (member.department ? ' · ' + escapeHtml(member.department) : '') + '</span>' +
-          '<span class="stock-meta">NIK ' + maskNik(member.nik) + '</span>' +
-          '<span class="stock-meta member-debt' + (owed ? ' is-owed' : '') + '">Hutang berjalan: ' + formatRupiah(owed) + '</span></div></div>' +
-          '<div class="stock-actions">' +
-          '<button type="button" class="btn btn-small btn-primary" onclick="printMemberCard(\'' + id + '\')">Kartu</button>' +
-          '<button type="button" class="btn btn-small btn-ghost" onclick="showMemberHistory(\'' + id + '\')">Riwayat</button>' +
-          (owed ? '<button type="button" class="btn btn-small btn-ghost" onclick="markMemberDebtsPaid(\'' + id + '\')">Lunasi</button>' : '') +
-          '<button type="button" class="btn btn-small btn-ghost" onclick="editMember(\'' + id + '\')">Ubah</button>' +
-          '<button type="button" class="btn btn-small btn-ghost" onclick="deleteMember(\'' + id + '\')">Hapus</button>' +
-          '</div></article>';
-      }).join('')
-    : '<div class="empty">' + (all.length ? 'Member tidak ditemukan.' : 'Belum ada member terdaftar.') + '</div>';
-}
-
-function renderMemberPicker() {
-  var chosen = findMember(uiState.debtMemberId);
-  var search = byId('memberSearch');
-  var results = byId('memberResults');
-  var box = byId('memberChosen');
-  search.hidden = !!chosen;
-  results.hidden = !!chosen;
-  box.hidden = !chosen;
-
-  if (chosen) {
-    var limit = debtLimitValue();
-    var owed = memberOutstanding(chosen.id);
-    box.innerHTML = '<div class="stock-main">' + memberThumb(chosen) +
-      '<div class="stock-info"><span class="stock-name">' + escapeHtml(chosen.name) + '</span>' +
-      '<span class="stock-meta">' + memberCode(chosen) + ' · ' + escapeHtml(chosen.foundation) + '</span>' +
-      '<span class="stock-meta member-debt' + (owed ? ' is-owed' : '') + '">Hutang berjalan ' + formatRupiah(owed) +
-      (limit ? ' · Sisa batas ' + formatRupiah(Math.max(limit - owed, 0)) : ' · Tanpa batas') + '</span></div></div>' +
-      '<button type="button" class="btn btn-ghost btn-small" onclick="clearMember()">Ganti Member</button>';
-    return;
-  }
-
-  var query = search.value.trim().toLowerCase();
-  if (!query) {
-    results.innerHTML = '<p class="member-hint">Ketik nama, nomor member, atau NIK.</p>';
-    return;
-  }
-  var found = getData().members.filter(function (member) {
-    return memberMatches(member, query);
-  }).slice(0, 6);
-  results.innerHTML = found.length
-    ? found.map(function (member) {
-        var active = member.status === 'ACTIVE';
-        return '<button type="button" class="member-option"' + (active ? '' : ' disabled') + ' onclick="selectMember(\'' + safeId(member.id) + '\')">' +
-          memberThumb(member) +
-          '<span class="member-option-text"><strong>' + escapeHtml(member.name) + '</strong>' +
-          '<small>' + memberCode(member) + ' · ' + escapeHtml(member.foundation) + '</small></span>' +
-          (active ? '' : '<span class="badge ' + (MEMBER_STATUS_BADGE[member.status] || 'badge-muted') + '">' + (MEMBER_STATUS[member.status] || '') + '</span>') +
-          '</button>';
-      }).join('')
-    : '<p class="member-hint">Member tidak ditemukan.</p>';
-}
-
-function selectMember(id) {
-  uiState.debtMemberId = id;
-  byId('memberSearch').value = '';
-  renderMemberPicker();
-}
-
-function clearMember() {
-  uiState.debtMemberId = '';
-  renderMemberPicker();
-  byId('memberSearch').focus();
-}
-
-function ymd(date) {
-  return date.getFullYear() + '-' + pad(date.getMonth() + 1, 2) + '-' + pad(date.getDate(), 2);
-}
-
-function periodRange(kind) {
-  var now = new Date();
-  var y = now.getFullYear();
-  var m = now.getMonth();
-  var d = now.getDate();
-  if (kind === 'THIS_WEEK' || kind === 'LAST_WEEK') {
-    var weekday = (now.getDay() + 6) % 7;
-    var start = new Date(y, m, d - weekday - (kind === 'LAST_WEEK' ? 7 : 0));
-    var end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
-    return { from: ymd(start), to: ymd(end) };
-  }
-  if (kind === 'THIS_MONTH' || kind === 'LAST_MONTH') {
-    var offset = kind === 'LAST_MONTH' ? -1 : 0;
-    return { from: ymd(new Date(y, m + offset, 1)), to: ymd(new Date(y, m + offset + 1, 0)) };
-  }
-  if (kind === 'CUSTOM') {
-    return { from: byId('debtFrom').value || '0000-01-01', to: byId('debtTo').value || '9999-12-31' };
-  }
-  return null;
-}
-
-function periodText(kind) {
-  if (kind === 'ALL') return PERIOD_LABELS.ALL;
-  var range = periodRange(kind);
-  var text = formatDateOnly(range.from) + ' - ' + formatDateOnly(range.to);
-  if (kind === 'CUSTOM') return text.replace('01/01/0000', 'awal').replace('31/12/9999', 'akhir');
-  return PERIOD_LABELS[kind] + ' (' + text + ')';
-}
-
-function debtRows() {
-  var status = byId('debtFilter').value;
-  var range = periodRange(byId('debtPeriod').value);
-  var memberId = byId('debtMember').value;
-  return debtTransactions().filter(function (trx) {
-    if (status === 'UNPAID' && trx.debtStatus === 'LUNAS') return false;
-    if (status === 'PAID' && trx.debtStatus !== 'LUNAS') return false;
-    if (memberId && trx.memberId !== memberId) return false;
-    if (range) {
-      var day = trx.timestamp.slice(0, 10);
-      if (day < range.from || day > range.to) return false;
-    }
-    return true;
-  });
-}
-
-function renderDebtMemberOptions() {
-  var select = byId('debtMember');
-  var current = select.value;
-  select.innerHTML = '<option value="">Semua member</option>' + getData().members.slice().sort(function (a, b) {
-    return (a.memberNo || 0) - (b.memberNo || 0);
-  }).map(function (member) {
-    return '<option value="' + escapeHtml(member.id) + '">' + memberCode(member) + ' - ' + escapeHtml(member.name) + '</option>';
-  }).join('');
-  select.value = current;
-  byId('debtRange').hidden = byId('debtPeriod').value !== 'CUSTOM';
-}
-
-function debtItemsText(trx) {
-  return (trx.items || []).map(function (line) {
-    return line.name + ' x' + line.qty;
-  }).join(', ');
-}
-
-function debtOwnerLabel(trx) {
-  return trx.memberCode ? trx.memberCode + ' - ' + trx.debtorName : trx.debtorName;
-}
-
-function renderDebts() {
-  renderDebtMemberOptions();
-  var rows = debtRows();
-
-  var unpaidByName = {};
-  var unpaidTotal = 0;
-  var paidTotal = 0;
-  rows.forEach(function (trx) {
-    if (trx.debtStatus === 'LUNAS') {
-      paidTotal += trx.totalAmount;
-      return;
-    }
-    unpaidByName[trx.debtorName] = (unpaidByName[trx.debtorName] || 0) + trx.totalAmount;
-    unpaidTotal += trx.totalAmount;
-  });
-  var names = Object.keys(unpaidByName).sort();
-  byId('debtTotal').innerHTML = rows.length
-    ? names.map(function (name) { return summaryLine(name, formatRupiah(unpaidByName[name])); }).join('') +
-      summaryLine('Belum lunas', formatRupiah(unpaidTotal), true) +
-      summaryLine('Sudah lunas', formatRupiah(paidTotal))
-    : '';
-
-  byId('debtBody').innerHTML = rows.length
-    ? rows.map(function (trx) {
-        var paid = trx.debtStatus === 'LUNAS';
-        return '<tr>' +
-          '<td>' + escapeHtml(trx.debtorName) + (trx.memberCode ? '<br><small>' + escapeHtml(trx.memberCode) + '</small>' : '') +
-          (trx.debtorNote ? '<br><small>' + escapeHtml(trx.debtorNote) + '</small>' : '') + '</td>' +
-          '<td>' + formatDateTime(trx.timestamp) + '</td>' +
-          '<td>' + shiftLabelOf(trx.shiftId) + '</td>' +
-          '<td class="num">' + formatRupiah(trx.totalAmount) + '</td>' +
-          '<td>' + (paid ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-danger">Belum lunas</span>') + '</td>' +
-          '<td>' + (paid ? formatDateOnly(trx.paidAt) : '<button type="button" class="btn btn-small btn-primary" onclick="markDebtPaid(\'' + safeId(trx.id) + '\')">Tandai Lunas</button>') + '</td>' +
-          '</tr>';
-      }).join('')
-    : '<tr><td colspan="6" class="empty">Tidak ada data hutang.</td></tr>';
-}
-
-function exportDebtCSV() {
-  var rows = debtRows().map(function (trx) {
-    return [
-      trx.memberCode || '',
-      trx.debtorName,
-      trx.debtorNote || '',
-      formatDateTime(trx.timestamp),
-      shiftLabelOf(trx.shiftId),
-      debtItemsText(trx),
-      trx.totalAmount,
-      trx.debtStatus === 'LUNAS' ? 'Lunas' : 'Belum Lunas',
-      trx.paidAt ? formatDateTime(trx.paidAt) : ''
-    ];
-  });
-  if (!rows.length) {
-    showToast('Tidak ada data hutang pada filter ini.', true);
-    return;
-  }
-  exportCSV('mahoni-hutang-' + todayDate() + '.csv', ['No. Member', 'Nama', 'Catatan', 'Tanggal', 'Shift', 'Barang', 'Nominal', 'Status', 'Tanggal Lunas'], rows);
-}
-
-function printHtml(html) {
-  var root = byId('printRoot');
-  root.innerHTML = html;
-  document.body.classList.add('printing');
-  var cleanup = function () {
-    document.body.classList.remove('printing');
-    root.innerHTML = '';
-    window.removeEventListener('afterprint', cleanup);
-  };
-  window.addEventListener('afterprint', cleanup);
-  window.print();
-}
-
-function printDebtReport() {
-  var rows = debtRows().slice().sort(function (a, b) {
-    return a.timestamp < b.timestamp ? -1 : 1;
-  });
-  if (!rows.length) {
-    showToast('Tidak ada data hutang pada filter ini.', true);
-    return;
-  }
-  var memberId = byId('debtMember').value;
-  var member = memberId ? findMember(memberId) : null;
-  var statusText = { UNPAID: 'Belum lunas', PAID: 'Lunas', ALL: 'Semua status' }[byId('debtFilter').value];
-  var total = 0;
-  var unpaid = 0;
-  rows.forEach(function (trx) {
-    total += trx.totalAmount;
-    if (trx.debtStatus !== 'LUNAS') unpaid += trx.totalAmount;
-  });
-
-  var html = '<div class="pr-doc"><h1>Kasir Mahoni Space</h1><h2>Laporan Hutang Member</h2>' +
-    '<p class="pr-meta">Periode: ' + escapeHtml(periodText(byId('debtPeriod').value)) + ' | Status: ' + statusText +
-    ' | Dicetak: ' + formatDateTime(toLocalISO()) + '</p>';
-
-  if (member) {
-    html += '<table class="pr-table pr-identity"><tbody>' +
-      '<tr><th>Nama</th><td>' + escapeHtml(member.name) + '</td><th>No. Member</th><td>' + memberCode(member) + '</td></tr>' +
-      '<tr><th>Yayasan</th><td>' + escapeHtml(member.foundation) + '</td><th>Bagian</th><td>' + escapeHtml(member.department || '-') + '</td></tr>' +
-      '<tr><th>NIK</th><td>' + maskNik(member.nik) + '</td><th>No. HP</th><td>' + escapeHtml(member.phone || '-') + '</td></tr>' +
-      '</tbody></table>';
-  } else {
-    var groups = {};
-    rows.forEach(function (trx) {
-      var key = debtOwnerLabel(trx);
-      var group = groups[key] || (groups[key] = { count: 0, total: 0, unpaid: 0 });
-      group.count += 1;
-      group.total += trx.totalAmount;
-      if (trx.debtStatus !== 'LUNAS') group.unpaid += trx.totalAmount;
-    });
-    html += '<table class="pr-table"><thead><tr><th>Member</th><th class="num">Transaksi</th><th class="num">Total</th><th class="num">Belum lunas</th></tr></thead><tbody>' +
-      Object.keys(groups).sort().map(function (key) {
-        var group = groups[key];
-        return '<tr><td>' + escapeHtml(key) + '</td><td class="num">' + group.count + '</td><td class="num">' + formatRupiah(group.total) + '</td><td class="num">' + formatRupiah(group.unpaid) + '</td></tr>';
-      }).join('') + '</tbody></table>';
-  }
-
-  html += '<table class="pr-table"><thead><tr><th>Tanggal</th>' + (member ? '' : '<th>Member</th>') +
-    '<th>Barang</th><th class="num">Nominal</th><th>Status</th><th>Tgl lunas</th></tr></thead><tbody>' +
-    rows.map(function (trx) {
-      return '<tr><td>' + formatDateTime(trx.timestamp) + '</td>' +
-        (member ? '' : '<td>' + escapeHtml(debtOwnerLabel(trx)) + '</td>') +
-        '<td>' + escapeHtml(debtItemsText(trx)) + '</td>' +
-        '<td class="num">' + formatRupiah(trx.totalAmount) + '</td>' +
-        '<td>' + (trx.debtStatus === 'LUNAS' ? 'Lunas' : 'Belum lunas') + '</td>' +
-        '<td>' + (trx.paidAt ? formatDateOnly(trx.paidAt) : '-') + '</td></tr>';
-    }).join('') + '</tbody></table>' +
-    '<table class="pr-table pr-total"><tbody>' +
-    '<tr><th>Total hutang</th><td class="num">' + formatRupiah(total) + '</td></tr>' +
-    '<tr><th>Sudah lunas</th><td class="num">' + formatRupiah(total - unpaid) + '</td></tr>' +
-    '<tr><th>Belum lunas</th><td class="num">' + formatRupiah(unpaid) + '</td></tr></tbody></table>' +
-    '<div class="pr-sign"><div><span>' + (member ? 'Member' : 'Pengurus') + '</span><i></i><small>' + (member ? escapeHtml(member.name) : '') + '</small></div>' +
-    '<div><span>Kasir</span><i></i><small></small></div></div></div>';
-
-  printHtml(html);
-}
-
-function memberCardHtml(member) {
-  var photo = safePhoto(member.photo);
-  return '<div class="pc-card">' +
-    '<div class="pc-head"><strong>KARTU MEMBER</strong><span>Koperasi Konsumen Karyawan Torabika &middot; Mahoni Space</span></div>' +
-    '<div class="pc-body"><div class="pc-photo">' + (photo ? '<img src="' + photo + '" alt="">' : '<span>' + memberInitial(member) + '</span>') + '</div>' +
-    '<div class="pc-info"><div class="pc-name">' + escapeHtml(member.name) + '</div>' +
-    '<div class="pc-code">' + memberCode(member) + '</div>' +
-    '<div class="pc-line">' + escapeHtml(member.foundation) + '</div>' +
-    (member.department ? '<div class="pc-line">' + escapeHtml(member.department) + '</div>' : '') + '</div></div>' +
-    '<div class="pc-foot">Tunjukkan kartu ini saat berhutang. Tidak dapat dipindahtangankan.</div></div>';
-}
-
-function printMemberCard(id) {
-  var member = findMember(id);
-  if (!member) return;
-  printHtml('<div class="pc-sheet">' + memberCardHtml(member) + '</div>');
-}
-
-function printAllMemberCards() {
-  var members = getData().members.filter(function (member) {
-    return member.status === 'ACTIVE';
-  }).sort(function (a, b) {
-    return (a.memberNo || 0) - (b.memberNo || 0);
-  });
-  if (!members.length) {
-    showToast('Belum ada member aktif.', true);
-    return;
-  }
-  printHtml('<div class="pc-sheet">' + members.map(memberCardHtml).join('') + '</div>');
-}
-
 function initApp() {
+  bindMoneyInputs();
   byId('reportDate').value = todayDate();
   updateClock();
   setInterval(updateClock, 30000);
@@ -2133,6 +2210,12 @@ function initApp() {
 
   byId('paySheet').addEventListener('click', function (event) {
     if (event.target === byId('paySheet')) closePaymentSheet();
+  });
+
+  byId('debtPin').addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    verifyMemberPin();
   });
 
   byId('modalRoot').addEventListener('click', function (event) {
