@@ -11,14 +11,16 @@ function createEmptyData() {
     shifts: [],
     cooperativeProducts: [],
     consignmentItems: [],
-    transactions: []
+    transactions: [],
+    members: [],
+    settings: []
   };
 }
 
 function normalizeData(raw) {
   var base = createEmptyData();
   if (!raw || typeof raw !== 'object') return base;
-  ['shifts', 'cooperativeProducts', 'consignmentItems', 'transactions'].forEach(function (key) {
+  ['shifts', 'cooperativeProducts', 'consignmentItems', 'transactions', 'members', 'settings'].forEach(function (key) {
     base[key] = Array.isArray(raw[key]) ? raw[key] : [];
   });
   return base;
