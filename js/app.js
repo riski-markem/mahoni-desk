@@ -9,7 +9,6 @@ const PHOTO_QUALITY = 0.75;
 const PIN_MIN = 4;
 const PIN_MAX = 6;
 const PIN_MAX_FAILS = 5;
-const NIK_LENGTH = 16;
 const APP_NAME = 'Mahoni Space';
 const ORG_NAME = 'Koperasi Konsumen Karyawan Torabika';
 const CATEGORY_LABELS = { MINUMAN: 'Minuman', MAKANAN: 'Makanan', ROKOK: 'Rokok' };
@@ -554,32 +553,36 @@ function renderCatalog() {
   var grid = byId('catalogGrid');
   var previousScroll = grid.scrollTop;
   var query = byId('catalogSearch').value.trim().toLowerCase();
-  var tiles = [];
+  var entries = [];
   var hint = 'Tidak ada item di kategori ini.';
 
   if (query) {
     hint = 'Tidak ada item yang cocok.';
     data.cooperativeProducts.forEach(function (product) {
-      if (product.name.toLowerCase().indexOf(query) !== -1) tiles.push(coopTile(product));
+      if (product.name.toLowerCase().indexOf(query) !== -1) entries.push({ name: product.name, html: coopTile(product) });
     });
     data.consignmentItems.forEach(function (item) {
       if (!isConsignSellable(item)) return;
-      if ((item.itemName + ' ' + item.depositorName).toLowerCase().indexOf(query) !== -1) tiles.push(consignTile(item));
+      if ((item.itemName + ' ' + item.depositorName).toLowerCase().indexOf(query) !== -1) entries.push({ name: item.itemName, html: consignTile(item) });
     });
   } else if (uiState.category === 'quick') {
     hint = 'Belum ada menu cepat. Bintangi produk di tab Stok, atau mulai berjualan agar barang terlaris muncul di sini.';
-    quickProducts().forEach(function (product) { tiles.push(coopTile(product)); });
+    quickProducts().forEach(function (product) { entries.push({ name: product.name, html: coopTile(product) }); });
   } else {
     data.cooperativeProducts.forEach(function (product) {
-      if (productCategory(product) === uiState.category) tiles.push(coopTile(product));
+      if (productCategory(product) === uiState.category) entries.push({ name: product.name, html: coopTile(product) });
     });
     data.consignmentItems.forEach(function (item) {
-      if (isConsignSellable(item) && consignCategory(item) === uiState.category) tiles.push(consignTile(item));
+      if (isConsignSellable(item) && consignCategory(item) === uiState.category) entries.push({ name: item.itemName, html: consignTile(item) });
     });
   }
 
-  grid.innerHTML = tiles.length
-    ? tiles.join('')
+  entries.sort(function (a, b) {
+    return String(a.name).localeCompare(String(b.name), 'id', { sensitivity: 'base', numeric: true });
+  });
+
+  grid.innerHTML = entries.length
+    ? entries.map(function (entry) { return entry.html; }).join('')
     : '<div class="empty" style="grid-column: 1 / -1">' + escapeHtml(hint) + '</div>';
   grid.scrollTop = previousScroll;
 }
@@ -1720,7 +1723,7 @@ function saveMember(event) {
   var data = getData();
   var editingId = byId('memberId').value;
   var name = byId('memberName').value.trim().replace(/\s+/g, ' ');
-  var nik = digitsOnly(byId('memberNik').value);
+  var nik = byId('memberNik').value.trim().replace(/\s+/g, ' ');
   var foundation = byId('memberFoundation').value.trim().replace(/\s+/g, ' ');
   var pin = digitsOnly(byId('memberPinInput').value);
 
@@ -1729,12 +1732,12 @@ function saveMember(event) {
     byId('memberName').focus();
     return;
   }
-  if (nik.length !== NIK_LENGTH) {
-    showToast('NIK harus ' + NIK_LENGTH + ' digit angka.', true);
+  if (!nik) {
+    showToast('NIK wajib diisi.', true);
     byId('memberNik').focus();
     return;
   }
-  if (data.members.some(function (member) { return member.nik === nik && member.id !== editingId; })) {
+  if (data.members.some(function (member) { return String(member.nik).toLowerCase() === nik.toLowerCase() && member.id !== editingId; })) {
     showToast('NIK sudah terdaftar sebagai member lain.', true);
     byId('memberNik').focus();
     return;
