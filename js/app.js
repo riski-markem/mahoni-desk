@@ -2,6 +2,7 @@
 
 const QUICK_CASH_STEPS = [5000, 10000, 20000, 50000, 100000];
 const MAX_QTY = 100000;
+const LOGIN_DOMAIN = 'gmail.com';
 const QUICK_LIMIT = 9;
 const PHOTO_SIZE = 256;
 const PHOTO_QUALITY = 0.75;
@@ -824,6 +825,36 @@ function saveConsignment(event) {
     return;
   }
   var data = getData();
+  var editingId = byId('consignId').value;
+  if (editingId) {
+    var existing = findConsignment(editingId);
+    if (!existing) {
+      resetConsignForm();
+      showToast('Titipan tidak ditemukan.', true);
+      return;
+    }
+    var used = existing.soldQty + existing.returnedQty;
+    if (qty < used) {
+      showToast('Jumlah awal tidak boleh kurang dari ' + used + ' (sudah terjual atau diambil).', true);
+      byId('consignQty').focus();
+      return;
+    }
+    existing.depositorName = depositor;
+    existing.itemName = itemName;
+    existing.category = category;
+    existing.price = price;
+    existing.costPrice = cost;
+    existing.initialQty = qty;
+    if (existing.status === 'CARRIED_OVER') existing.carriedOverQty = consignRemaining(existing);
+    var newPhoto = uiState.photos.consign;
+    if (newPhoto === '') delete existing.photo;
+    else if (newPhoto) existing.photo = newPhoto;
+    commit();
+    resetConsignForm();
+    renderAll();
+    showToast('Titipan ' + itemName + ' diperbarui.');
+    return;
+  }
   var created = {
     id: generateId('TTP'),
     depositorName: depositor,
@@ -841,11 +872,43 @@ function saveConsignment(event) {
   if (uiState.photos.consign) created.photo = uiState.photos.consign;
   data.consignmentItems.push(created);
   commit();
-  byId('consignForm').reset();
-  resetPhotoField('consign');
-  updateConsignProfit();
+  resetConsignForm();
   renderAll();
   showToast('Titipan ' + itemName + ' dari ' + depositor + ' disimpan.');
+}
+
+function resetConsignForm() {
+  byId('consignForm').reset();
+  byId('consignId').value = '';
+  byId('consignFormTitle').textContent = 'Input Barang Titipan';
+  byId('consignSubmitBtn').textContent = 'Simpan Titipan';
+  byId('consignCancelBtn').hidden = true;
+  resetPhotoField('consign');
+  updateConsignProfit();
+}
+
+function cancelEditConsign() {
+  resetConsignForm();
+}
+
+function editConsignment(id) {
+  var item = findConsignment(id);
+  if (!item) return;
+  byId('consignId').value = item.id;
+  byId('depositorName').value = item.depositorName;
+  byId('consignItemName').value = item.itemName;
+  byId('consignCategory').value = consignCategory(item);
+  setMoney('consignPrice', item.price);
+  if (typeof item.costPrice === 'number') setMoney('consignCost', item.costPrice);
+  else byId('consignCost').value = '';
+  setMoney('consignQty', item.initialQty);
+  uiState.photos.consign = undefined;
+  showPhotoPreview('consign', safePhoto(item.photo));
+  byId('consignFormTitle').textContent = 'Ubah Barang Titipan';
+  byId('consignSubmitBtn').textContent = 'Simpan Perubahan';
+  byId('consignCancelBtn').hidden = false;
+  updateConsignProfit();
+  byId('consignForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function consignStatusBadge(item) {
@@ -881,12 +944,13 @@ function renderConsignments() {
         var thumb = photo
           ? '<img class="stock-thumb" alt="" src="' + photo + '">'
           : '<span class="stock-thumb" aria-hidden="true">' + escapeHtml(String(item.itemName).trim().charAt(0).toUpperCase()) + '</span>';
-        var actions = isConsignSellable(item)
-          ? '<div class="stock-actions">' +
-            '<button type="button" class="btn btn-small btn-ghost" onclick="takeRemaining(\'' + safeId(item.id) + '\')">Ambil Sisa</button>' +
-            '<button type="button" class="btn btn-small btn-ghost" onclick="carryOver(\'' + safeId(item.id) + '\')">Tinggal</button>' +
-            '</div>'
-          : '';
+        var actions = '<div class="stock-actions">' +
+          '<button type="button" class="btn btn-small btn-ghost" onclick="editConsignment(\'' + safeId(item.id) + '\')">Ubah</button>' +
+          (isConsignSellable(item)
+            ? '<button type="button" class="btn btn-small btn-ghost" onclick="takeRemaining(\'' + safeId(item.id) + '\')">Ambil Sisa</button>' +
+              '<button type="button" class="btn btn-small btn-ghost" onclick="carryOver(\'' + safeId(item.id) + '\')">Tinggal</button>'
+            : '') +
+          '</div>';
         return '<article class="stock-card">' +
           '<div class="stock-main">' + thumb +
           '<div class="stock-info"><span class="stock-name">' + escapeHtml(item.itemName) + '</span>' +
@@ -1574,12 +1638,6 @@ function showAuth(mode, message) {
   if (mode === 'login') byId('loginEmail').focus();
 }
 
-function renderSyncState(state) {
-  var node = byId('syncState');
-  node.className = 'sync-state is-' + state;
-  node.textContent = state === 'online' ? 'Tersinkron' : state === 'offline' ? 'Offline' : state === 'error' ? 'Gagal sinkron' : 'Menyambung';
-}
-
 function authErrorText(err) {
   var code = err && err.code;
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-email') {
@@ -1591,12 +1649,23 @@ function authErrorText(err) {
   return 'Gagal masuk. Coba lagi.';
 }
 
+function loginIdentity(value) {
+  var name = String(value || '').trim().toLowerCase();
+  return name.indexOf('@') === -1 ? name + '@' + LOGIN_DOMAIN : name;
+}
+
+function displayAccount(email) {
+  var suffix = '@' + LOGIN_DOMAIN;
+  var text = String(email || '');
+  return text.slice(-suffix.length) === suffix ? text.slice(0, -suffix.length) : text || '-';
+}
+
 function submitLogin(event) {
   event.preventDefault();
   var button = byId('loginBtn');
   button.disabled = true;
   byId('authMessage').textContent = '';
-  cloud.signIn(byId('loginEmail').value.trim(), byId('loginPassword').value).then(function () {
+  cloud.signIn(loginIdentity(byId('loginEmail').value), byId('loginPassword').value).then(function () {
     byId('loginPassword').value = '';
     showAuth('loading');
   }).catch(function (err) {
@@ -1631,17 +1700,15 @@ function offerLegacyUpload(cloudEmpty) {
 
 function startCloud() {
   showAuth('loading');
-  renderSyncState('connecting');
   var started = cloud.start(FIREBASE_CONFIG, {
     onSignedIn: function (user) {
-      byId('accountEmail').textContent = user.email || '-';
+      byId('accountEmail').textContent = displayAccount(user.email);
       showAuth('loading');
     },
     onSignedOut: function () {
       uiState.cart = [];
       closePaymentSheet();
       byId('accountEmail').textContent = '-';
-      renderSyncState('connecting');
       renderAll();
       showAuth('login');
     },
@@ -1654,7 +1721,7 @@ function startCloud() {
     onChange: function () {
       if (cloud.isReady()) renderAll();
     },
-    onStatus: renderSyncState,
+    onStatus: function () {},
     onError: function (err) {
       var denied = !!err && (err.code === 'PERMISSION_DENIED' || /permission_denied/i.test(String(err.message)));
       if (!cloud.isReady()) {
@@ -1663,7 +1730,6 @@ function startCloud() {
           : 'Gagal memuat data. Periksa koneksi internet.');
         return;
       }
-      renderSyncState('error');
       showToast(denied ? 'Akses ditolak oleh database.' : 'Perubahan belum tersimpan ke server.', true);
     }
   });
