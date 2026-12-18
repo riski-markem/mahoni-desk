@@ -155,7 +155,12 @@
     </section>
 
     <section id="page-stok" class="page">
-      <div class="card">
+      <div class="chip-row sub-views stock-views" role="group" aria-label="Bagian stok">
+        <button type="button" class="chip is-active" data-view="list" onclick="setStockView('list')">Stok Koperasi</button>
+        <button type="button" class="chip" data-view="form" onclick="setStockView('form')">Tambah Produk</button>
+      </div>
+
+      <div id="stockPaneForm" class="card" hidden>
         <h2 id="productFormTitle">Tambah Produk Koperasi</h2>
         <form id="productForm" class="form-grid" onsubmit="saveProduct(event)">
           <input type="hidden" id="productId">
@@ -201,7 +206,7 @@
         </form>
       </div>
 
-      <div class="card">
+      <div id="stockPaneList" class="card">
         <div class="card-head">
           <h2>Stok Koperasi</h2>
           <span id="lowStockCount" class="count-pill">0 menipis</span>
@@ -211,7 +216,14 @@
     </section>
 
     <section id="page-laporan" class="page">
-      <div class="card">
+      <div class="chip-row sub-views report-views" role="group" aria-label="Bagian laporan">
+        <button type="button" class="chip is-active" data-view="shift" onclick="setReportView('shift')">Shift</button>
+        <button type="button" class="chip" data-view="sales" onclick="setReportView('sales')">Penjualan</button>
+        <button type="button" class="chip" data-view="debt" onclick="setReportView('debt')">Hutang</button>
+        <button type="button" class="chip" data-view="settings" onclick="setReportView('settings')">Akun</button>
+      </div>
+
+      <div id="reportPaneShift" class="card">
         <h2>Kontrol Shift</h2>
 
         <form id="openShiftPanel" class="form-grid" onsubmit="openShift(event)">
@@ -255,7 +267,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div id="reportPaneSales" class="card" hidden>
         <div class="card-head">
           <h2>Rekap Penjualan</h2>
           <input type="date" id="reportDate" class="input input-compact" onchange="renderReports()">
@@ -283,7 +295,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div id="reportPaneDebt" class="card" hidden>
         <div class="card-head">
           <h2>Rekap Hutang Gajian</h2>
           <select id="debtFilter" class="input input-compact" onchange="renderDebts()">
@@ -314,6 +326,7 @@
         </div>
       </div>
 
+      <div id="reportPaneSettings" hidden>
       <div class="card">
         <h2>Akun</h2>
         <div class="info-card">
@@ -333,6 +346,7 @@
           <button type="button" class="btn btn-danger" onclick="confirmResetData()">Hapus Semua Data</button>
         </div>
         <input type="file" id="importFile" accept="application/json,.json" hidden onchange="importBackup(event)">
+      </div>
       </div>
     </section>
   </main>
