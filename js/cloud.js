@@ -2,7 +2,7 @@
 
 var cloud = (function () {
   var ROOT_PATH = 'mahoniSpace';
-  var COLLECTIONS = ['shifts', 'cooperativeProducts', 'consignmentItems', 'transactions', 'members', 'settings'];
+  var COLLECTIONS = ['shifts', 'cooperativeProducts', 'consignmentItems', 'transactions', 'members'];
   var COUNTER_FIELDS = ['stock', 'soldQty'];
   var CHANGE_DELAY = 80;
 
@@ -24,7 +24,7 @@ var cloud = (function () {
   var changeTimer = null;
 
   function emptySynced() {
-    return { shifts: {}, cooperativeProducts: {}, consignmentItems: {}, transactions: {}, members: {}, settings: {}, photos: {} };
+    return { shifts: {}, cooperativeProducts: {}, consignmentItems: {}, transactions: {}, members: {}, photos: {} };
   }
 
   function clone(value) {
