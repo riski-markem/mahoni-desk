@@ -1,95 +1,90 @@
 'use strict';
 
-const CACHE_NAME = 'kasir-mahoni-space-v5';
-const NETWORK_TIMEOUT = 4000;
+const PREFIX = 'kasir-mahoni-space:' + self.registration.scope + ':';
+const CACHE_NAME = PREFIX + 'v20';
 const SHELL = [
   './',
-  'index.html',
-  'css/style.css',
-  'js/firebase-config.js',
-  'js/storage.js',
-  'js/cloud.js',
-  'js/qrcode.js',
+  'index.html', 'css/desk.css', 'js/components/desk.js', 'icons/menu.png',
+  'css/base.css',
+  'css/layout.css',
+  'css/components.css',
+  'css/catalog.css',
+  'css/media-badges.css',
+  'css/cart-payment.css',
+  'css/auth-sheet.css',
+  'css/inventory.css',
+  'css/reports.css',
+  'css/navigation-modal.css',
+  'css/responsive.css',
+  'css/print-layout.css',
+  'css/subviews.css',
+  'css/members.css',
+  'css/print-documents.css',
+  'js/core/firebase-config.js',
+  'js/core/config.js',
+  'js/core/state.js',
+  'js/core/storage.js',
+  'js/core/cloud.js',
+  'js/vendor/qrcode.js',
+  'js/utils/helpers.js',
+  'js/utils/money.js',
+  'js/utils/photo.js',
+  'js/utils/export.js',
+  'js/components/ui.js',
+  'js/components/templates.js',
+  'js/components/navigation.js',
+  'js/features/auth.js',
+  'js/features/backup.js',
+  'js/features/cart.js',
+  'js/features/catalog.js',
+  'js/features/consignment.js',
+  'js/features/debt.js',
+  'js/features/inventory.js',
+  'js/features/members.js',
+  'js/features/payment.js',
+  'js/features/pin.js',
+  'js/features/print.js',
+  'js/features/pwa.js',
+  'js/features/reports.js',
+  'js/features/shift.js',
   'js/app.js',
   'manifest.webmanifest',
-  'icons/icon-512.png'
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
+  'icons/logo-koperasi.jpg'
 ];
 
-self.addEventListener('install', function (event) {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(SHELL.map(function (path) {
-        return new Request(path, { cache: 'reload' });
-      }));
-    }).then(function () {
-      return self.skipWaiting();
-    })
-  );
+const assets = new Set(SHELL.map(path => new URL(path, self.registration.scope).href));
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE_NAME).then(cache =>
+    cache.addAll(Array.from(assets, url => new Request(url, { cache: 'reload' })))
+  ));
 });
 
-self.addEventListener('activate', function (event) {
-  event.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (key) {
-        return key !== CACHE_NAME;
-      }).map(function (key) {
-        return caches.delete(key);
-      }));
-    }).then(function () {
-      return self.clients.claim();
-    })
-  );
-});
-
-function fromCache(request) {
-  return caches.match(request, { ignoreSearch: true }).then(function (hit) {
-    if (hit) return hit;
-    return request.mode === 'navigate' ? caches.match('index.html') : undefined;
-  });
-}
-
-function networkFirst(request) {
-  return new Promise(function (resolve) {
-    var settled = false;
-
-    function finish(response) {
-      if (settled) return;
-      settled = true;
-      resolve(response);
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith(PREFIX) && key !== CACHE_NAME) await caches.delete(key);
     }
-
-    var timer = setTimeout(function () {
-      fromCache(request).then(function (hit) {
-        if (hit) finish(hit);
-      });
-    }, NETWORK_TIMEOUT);
-
-    fetch(request).then(function (response) {
-      clearTimeout(timer);
-      if (response && response.ok) {
-        var copy = response.clone();
-        caches.open(CACHE_NAME).then(function (cache) {
-          return cache.put(request, copy);
-        });
-      }
-      finish(response);
-    }).catch(function () {
-      clearTimeout(timer);
-      fromCache(request).then(function (hit) {
-        finish(hit || Response.error());
-      });
-    });
-  });
-}
-
-self.addEventListener('fetch', function (event) {
-  var request = event.request;
-  if (request.method !== 'GET') return;
-  var url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  event.respondWith(networkFirst(request));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('message', function (event) {
-  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  url.search = '';
+  url.hash = '';
+  if (!assets.has(url.href)) return;
+  event.respondWith((async () => {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      const hit = await cache.match(url.href);
+      if (hit) return hit;
+    } catch (err) {
+    }
+    return fetch(request);
+  })());
 });
