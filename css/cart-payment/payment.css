@@ -1,0 +1,89 @@
+.payment-methods {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pay-btn {
+  min-height: 44px;
+  padding: 4px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.pay-btn.is-active {
+  border-color: var(--green-700);
+  background: var(--green-100);
+  color: var(--green-900);
+}
+
+.pay-fields,
+.member-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-cash {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.quick-cash::-webkit-scrollbar {
+  display: none;
+}
+
+.quick-cash:empty {
+  display: none;
+}
+
+.quick-cash .chip {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 4px 12px;
+  font-size: 0.82rem;
+}
+
+.checkout-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.checkout-row .btn {
+  min-height: 48px;
+  font-size: 1rem;
+}
+
+.change-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--green-100);
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+
+.change-row strong {
+  font-size: 1.1rem;
+  white-space: nowrap;
+}
+
+.change-row.is-short {
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+.change-row[hidden] + .btn {
+  grid-column: 1 / -1;
+}

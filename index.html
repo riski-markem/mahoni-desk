@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#064E32">
+  <meta name="description" content="Aplikasi kasir Mahoni Space: kasir cepat, stok koperasi, titipan, shift, dan laporan.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Kasir Mahoni">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Kasir Mahoni Space</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-512.png">
+  <link rel="apple-touch-icon" href="icons/icon-512.png">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/catalog/layout.css">
+  <link rel="stylesheet" href="css/catalog/items.css">
+  <link rel="stylesheet" href="css/media-badges.css">
+  <link rel="stylesheet" href="css/cart-payment/cart.css">
+  <link rel="stylesheet" href="css/cart-payment/payment.css">
+  <link rel="stylesheet" href="css/auth-sheet.css">
+  <link rel="stylesheet" href="css/inventory.css">
+  <link rel="stylesheet" href="css/reports.css">
+  <link rel="stylesheet" href="css/navigation-modal.css">
+  <link rel="stylesheet" href="css/responsive/base-tablet.css">
+  <link rel="stylesheet" href="css/responsive/desktop.css">
+  <link rel="stylesheet" href="css/responsive/compact-motion.css">
+  <link rel="stylesheet" href="css/print-layout.css">
+  <link rel="stylesheet" href="css/subviews.css">
+  <link rel="stylesheet" href="css/members/controls.css">
+  <link rel="stylesheet" href="css/members/card.css">
+  <link rel="stylesheet" href="css/print-documents/document.css">
+  <link rel="stylesheet" href="css/print-documents/signatures-summary.css">
+  <link rel="stylesheet" href="css/desk.css" media="screen">
+</head>
+<body class="home-mode">
+  <header class="topbar">
+    <button id="backBtn" aria-label="Kembali" onclick="goBack()" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+    <img id="storeIcon" src="icons/icon-512.png" alt="Logo Mahoni Space" width="36" height="36">
+    <div class="topbar-brand">
+      <h1 id="pageTitle">Mahoni Space</h1>
+      <div class="topbar-meta">Mahoni Space <span id="clockText" class="topbar-clock"></span></div>
+    </div>
+    <div id="shiftBadge" class="shift-badge shift-closed"></div>
+    <button id="accountBtn" onclick="openReport('settings')" aria-label="Akun">M</button>
+  </header>
+  <script src="js/views/mount.js"></script>
+  <main class="content">
+    <script src="js/views/dashboard.js"></script>
+    <script src="js/views/kasir.js"></script>
+    <script src="js/views/titipan.js"></script>
+    <script src="js/views/stok.js"></script>
+    <script src="js/views/member.js"></script>
+    <script src="js/views/laporan.js"></script>
+  </main>
+
+  <div id="authRoot" class="auth-root">
+    <div class="auth-card">
+      <h2>Kasir Mahoni Space</h2>
+      <p id="authLoading" class="auth-status">Menghubungkan ke server...</p>
+      <form id="loginForm" class="auth-form" onsubmit="submitLogin(event)" hidden>
+        <label class="field">
+          <span>Username</span>
+          <input type="text" id="loginEmail" class="input" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        </label>
+        <label class="field">
+          <span>Kata sandi</span>
+          <input type="password" id="loginPassword" class="input" autocomplete="current-password" required>
+        </label>
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-block">Masuk</button>
+      </form>
+      <p id="authMessage" class="auth-message" role="alert"></p>
+      <button type="button" id="authRetry" class="btn btn-ghost btn-block" onclick="window.location.reload()" hidden>Muat ulang</button>
+    </div>
+  </div>
+
+    <script src="js/views/pembayaran.js"></script>
+  <div id="modalRoot" class="modal-root" hidden>
+    <div class="modal">
+      <h3 id="modalTitle"></h3>
+      <p id="modalMessage"></p>
+      <div class="btn-row">
+        <button type="button" id="modalCancel" class="btn btn-ghost" onclick="closeModal(false)">Batal</button>
+        <button type="button" id="modalConfirm" class="btn btn-primary" onclick="closeModal(true)">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="syncNotice" role="status" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="printRoot" class="print-root" aria-hidden="true"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="js/core/firebase-config.js"></script>
+  <script src="js/core/config.js"></script>
+  <script src="js/core/state.js"></script>
+  <script src="js/core/storage.js"></script>
+  <script src="js/core/cloud/model.js"></script>
+  <script src="js/core/cloud/sale.js"></script>
+  <script src="js/core/cloud/writes.js"></script>
+  <script src="js/core/cloud/session.js"></script>
+  <script src="js/vendor/qrcode.js"></script>
+  <script src="js/utils/helpers.js"></script>
+  <script src="js/utils/money.js"></script>
+  <script src="js/utils/photo.js"></script>
+  <script src="js/utils/export/download.js"></script>
+  <script src="js/utils/export/zip.js"></script>
+  <script src="js/utils/export/worksheet.js"></script>
+  <script src="js/utils/export/workbook.js"></script>
+  <script src="js/components/ui.js"></script>
+  <script src="js/components/templates.js"></script>
+  <script src="js/components/navigation.js"></script>
+  <script src="js/features/auth.js"></script>
+  <script src="js/features/backup.js"></script>
+  <script src="js/features/cart.js"></script>
+  <script src="js/features/catalog.js"></script>
+  <script src="js/features/consignment/core.js"></script>
+  <script src="js/features/consignment/form.js"></script>
+  <script src="js/features/consignment/render.js"></script>
+  <script src="js/features/consignment/settlement.js"></script>
+  <script src="js/features/debt/core.js"></script>
+  <script src="js/features/debt/render.js"></script>
+  <script src="js/features/debt/payment.js"></script>
+  <script src="js/features/debt/history.js"></script>
+  <script src="js/features/debt/salary.js"></script>
+  <script src="js/features/debt/limit.js"></script>
+  <script src="js/features/inventory.js"></script>
+  <script src="js/features/members/form.js"></script>
+  <script src="js/features/members/list.js"></script>
+  <script src="js/features/payment/pending.js"></script>
+  <script src="js/features/payment/sheet.js"></script>
+  <script src="js/features/payment/checkout.js"></script>
+  <script src="js/features/payment/member.js"></script>
+  <script src="js/features/pin.js"></script>
+  <script src="js/features/print/document.js"></script>
+  <script src="js/features/print/statement.js"></script>
+  <script src="js/features/print/member-card.js"></script>
+  <script src="js/features/pwa.js"></script>
+  <script src="js/features/reports/render.js"></script>
+  <script src="js/features/reports/sales.js"></script>
+  <script src="js/features/reports/debt.js"></script>
+  <script src="js/features/reports/consignment.js"></script>
+  <script src="js/features/reports/monthly-data.js"></script>
+  <script src="js/features/reports/monthly-output.js"></script>
+  <script src="js/features/shift/totals.js"></script>
+  <script src="js/features/shift/open.js"></script>
+  <script src="js/features/shift/handover.js"></script>
+  <script src="js/features/shift/close.js"></script>
+  <script src="js/features/shift/report-range.js"></script>
+  <script src="js/components/desk.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
