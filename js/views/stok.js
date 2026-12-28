@@ -2,16 +2,12 @@
 
 mountView(String.raw`
     <section id="page-stok" class="page">
-      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px">
-        <div class="chip-row sub-views stock-views" role="group" aria-label="Bagian stok" style="flex:1 1 320px;margin:0">
-          <button type="button" class="chip is-active" data-view="list" onclick="setStockView('list')">Stok Koperasi</button>
-          <button type="button" class="chip" data-view="form" onclick="setStockView('form')">Tambah Produk</button>
-        </div>
-        <div class="btn-row" style="margin:0">
-          <button type="button" class="btn btn-primary btn-small" style="border-radius:999px" onclick="pickProductImport()">Import Produk</button>
-          <a class="btn btn-ghost btn-small" href="templates/template-import-produk.xlsx" style="border-radius:999px;text-decoration:none;background:var(--surface);border-color:var(--line)" download>Unduh Template</a>
-          <input type="file" id="productImportFile" accept=".xlsx" hidden onchange="handleProductImport(event)">
-        </div>
+      <div class="chip-row sub-views stock-views" role="group" aria-label="Bagian stok" style="flex-wrap:wrap;max-width:880px;border-radius:26px">
+        <button type="button" class="chip is-active" data-view="list" style="flex:1 1 150px" onclick="setStockView('list')">Stok Koperasi</button>
+        <button type="button" class="chip" data-view="form" style="flex:1 1 150px" onclick="setStockView('form')">Tambah Produk</button>
+        <button type="button" class="chip" style="flex:1 1 150px" onclick="pickProductImport()">Import Produk</button>
+        <a class="chip" href="templates/template-import-produk.xlsx" style="flex:1 1 150px;display:flex;align-items:center;justify-content:center;color:inherit;text-decoration:none" download>Unduh Template</a>
+        <input type="file" id="productImportFile" accept=".xlsx" hidden onchange="handleProductImport(event)">
       </div>
 
       <div id="stockPaneForm" class="card" hidden>
