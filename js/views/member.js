@@ -2,9 +2,12 @@
 
 mountView(String.raw`
     <section id="page-member" class="page">
-      <div class="chip-row sub-views member-views" role="group" aria-label="Bagian member">
-        <button type="button" class="chip is-active" data-view="list" onclick="setMemberView('list')">Daftar Member</button>
-        <button type="button" class="chip" data-view="form" onclick="setMemberView('form')">Daftar Baru</button>
+      <div class="chip-row sub-views member-views" role="group" aria-label="Bagian member" style="flex-wrap:wrap;max-width:880px;border-radius:26px">
+        <button type="button" class="chip is-active" data-view="list" style="flex:1 1 150px" onclick="setMemberView('list')">Daftar Member</button>
+        <button type="button" class="chip" data-view="form" style="flex:1 1 150px" onclick="setMemberView('form')">Daftar Baru</button>
+        <button type="button" class="chip" style="flex:1 1 150px" onclick="pickMemberImport()">Import Member</button>
+        <a class="chip" href="templates/template-import-member.xlsx" style="flex:1 1 150px;display:flex;align-items:center;justify-content:center;color:inherit;text-decoration:none" download>Unduh Template</a>
+        <input type="file" id="memberImportFile" accept=".xlsx" hidden onchange="handleMemberImport(event)">
       </div>
 
       <div id="memberPaneForm" class="card" hidden>
