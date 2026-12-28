@@ -62,6 +62,11 @@ mountView(String.raw`
           <h2>Stok Koperasi</h2>
           <span id="lowStockCount" class="count-pill">0 menipis</span>
         </div>
+        <div class="btn-row" style="margin:0 0 12px">
+          <button type="button" class="btn btn-primary btn-small" onclick="pickProductImport()">Import Produk</button>
+          <a class="btn btn-ghost btn-small" href="templates/template-import-produk.xlsx" style="text-decoration:none" download>Unduh Template</a>
+          <input type="file" id="productImportFile" accept=".xlsx" hidden onchange="handleProductImport(event)">
+        </div>
         <div class="filters"><input type="search" class="input" id="stockQuery" aria-label="Cari produk" placeholder="Cari produk" oninput="renderProducts()"><select class="input" id="stockFilter" aria-label="Filter stok" onchange="renderProducts()"><option value="all">Semua</option><option value="low">Menipis</option><option value="empty">Habis</option></select></div>
         <div id="productBody" class="stock-list"></div>
       </div>
