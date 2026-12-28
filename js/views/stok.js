@@ -2,9 +2,16 @@
 
 mountView(String.raw`
     <section id="page-stok" class="page">
-      <div class="chip-row sub-views stock-views" role="group" aria-label="Bagian stok">
-        <button type="button" class="chip is-active" data-view="list" onclick="setStockView('list')">Stok Koperasi</button>
-        <button type="button" class="chip" data-view="form" onclick="setStockView('form')">Tambah Produk</button>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px">
+        <div class="chip-row sub-views stock-views" role="group" aria-label="Bagian stok" style="flex:1 1 320px;margin:0">
+          <button type="button" class="chip is-active" data-view="list" onclick="setStockView('list')">Stok Koperasi</button>
+          <button type="button" class="chip" data-view="form" onclick="setStockView('form')">Tambah Produk</button>
+        </div>
+        <div class="btn-row" style="margin:0">
+          <button type="button" class="btn btn-primary btn-small" style="border-radius:999px" onclick="pickProductImport()">Import Produk</button>
+          <a class="btn btn-ghost btn-small" href="templates/template-import-produk.xlsx" style="border-radius:999px;text-decoration:none;background:var(--surface);border-color:var(--line)" download>Unduh Template</a>
+          <input type="file" id="productImportFile" accept=".xlsx" hidden onchange="handleProductImport(event)">
+        </div>
       </div>
 
       <div id="stockPaneForm" class="card" hidden>
@@ -61,11 +68,6 @@ mountView(String.raw`
         <div class="card-head">
           <h2>Stok Koperasi</h2>
           <span id="lowStockCount" class="count-pill">0 menipis</span>
-        </div>
-        <div class="btn-row" style="margin:0 0 12px">
-          <button type="button" class="btn btn-primary btn-small" onclick="pickProductImport()">Import Produk</button>
-          <a class="btn btn-ghost btn-small" href="templates/template-import-produk.xlsx" style="text-decoration:none" download>Unduh Template</a>
-          <input type="file" id="productImportFile" accept=".xlsx" hidden onchange="handleProductImport(event)">
         </div>
         <div class="filters"><input type="search" class="input" id="stockQuery" aria-label="Cari produk" placeholder="Cari produk" oninput="renderProducts()"><select class="input" id="stockFilter" aria-label="Filter stok" onchange="renderProducts()"><option value="all">Semua</option><option value="low">Menipis</option><option value="empty">Habis</option></select></div>
         <div id="productBody" class="stock-list"></div>
